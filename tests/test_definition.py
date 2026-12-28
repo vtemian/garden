@@ -21,7 +21,7 @@ class DefinitionTest(unittest.TestCase):
         proposed = definition.proposal(self.goal, '{"unit":7,"question":"Shipping?","choices":["2","4"]}')
         state = self.state | proposed
         state.update(definition.decide(state, "refine", "2."))
-        self.assertIn("Shipping?", definition.prompt(state["goal"]))
+        self.assertIn("flat fee", definition.prompt(state["goal"]))
         ready = definition.proposal(state["goal"], '{"unit":7,"fee":2,"human":"Review the changed file"}')
         state.update(ready, version=18)
         goal = definition.decide(state, "confirm", "")["goal"]
@@ -53,3 +53,15 @@ class AdapterTest(unittest.TestCase):
             events = [json.dumps(args.kwargs).encode() for args in emit.call_args_list]
             _, data = sandbox.decode(events, lambda _: None, lambda _: None)
             self.assertEqual(data, {"brainstorm": result})
+
+
+class MissingAmountsTest(unittest.TestCase):
+    def test_inferred_free_shipping_and_template_placeholders_require_a_real_answer(self):
+        state = definition.draft("Charge 7 per parcel.")
+        model = '{"unit":7,"fee":0,"choices":["recommended answer","alternative answer"]}'
+        suggested = definition.proposal(state["goal"], model)
+        self.assertEqual(suggested["stage"], "clarify")
+        self.assertNotIn("recommended answer", suggested["choices"])
+        self.assertIn("0", suggested["choices"][0])
+        revised = definition.decide(state | suggested, "refine", suggested["choices"][0])
+        self.assertEqual(definition.proposal(revised["goal"], model)["stage"], "definition")

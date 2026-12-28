@@ -17,7 +17,8 @@ The host always verifies the formula and a changed file, runs ZipCI and requires
 
 
 def prompt(goal):
-    return json.dumps(dict(request=goal["intent"], conversation=goal["dialogue"]), ensure_ascii=False)
+    turns = [dict(question=t["question"], answer=t["answer"]) for t in goal["dialogue"]]
+    return json.dumps(dict(request=goal["intent"], conversation=turns), ensure_ascii=False)
 
 
 def draft(intent, provider="codex"):
@@ -50,7 +51,14 @@ def proposal(goal, raw):
     missing = [label for label, amount in [("unit price", unit), ("flat fee", fee)]
                if type(amount) is not int or not 0 <= amount <= 999 or str(amount) not in amounts]
     if missing:
-        question = question or "What " + " and ".join(missing) + " should Parcel use (0–999)?"
+        # A small model may supply 0 or repeat its schema examples for absent values.
+        if not question or len(missing) == 1:
+            question = "What " + " and ".join(missing) + " should Parcel use (0–999)?"
+            choices = []
+        if missing == ["flat fee"]:
+            choices = ["No shipping fee (0)", "A flat fee of 3 per order"]
+        elif missing == ["unit price"]:
+            choices = ["5 per item", "10 per item"]
     gates = [
         dict(kind="deterministic", check="linear pricing", evidence="Exact formula for all quantities"),
         dict(kind="deterministic", check="ZipCI", evidence="Four independent examples on the same commit"),
@@ -66,7 +74,8 @@ def proposal(goal, raw):
 def decide(state, action, answer):
     goal = state["goal"]
     if action == "refine" and answer.strip() and len(goal["dialogue"]) < 12:
-        turn = dict(question=state["question"], proposal=state["definition"], answer=answer.strip())
+        question = state["question"] or "Refine " + json.dumps(state["definition"])
+        turn = dict(question=question, answer=answer.strip())
         return dict(goal=goal | dict(dialogue=goal["dialogue"]+[turn]), question="", definition=None,
                     choices=[], stage="queued", reason="", attempts=0)
     if action == "confirm" and state["stage"] == "definition":
