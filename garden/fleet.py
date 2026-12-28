@@ -86,21 +86,34 @@ class Fleet:
                         (worker, action, self.tx.clock(), json.dumps(changes)))
         self.workers.setdefault(worker, {"id": worker}).update(changes)
 
-    def register(self, code, name, spec, pool="compute", project="parcel"):
+    def register(self, code, name, spec, pool="compute", project="parcel", *, cohost=None):
         if (not re.fullmatch("[a-zA-Z0-9_-]{1,32}", name)
                 or not re.fullmatch("[a-z0-9-]{1,32}", pool)):
             raise ValueError("Invalid worker or pool")
-        if any(w["name"].lower() == name.lower() and w["status"] != "revoked"
-               for w in self.workers.values()):
-            raise Conflict("Worker name already in use")
         approved = self.lookup(code)
         if approved != spec:
             raise Conflict("Review advertised capabilities before pairing")
+        # A second identity in a zone requires explicit operator approval.
+        matches = [w for w in self.workers.values()
+                   if w["name"].lower() == name.lower() and w["status"] != "revoked"]
+        status = "active"
+        if cohost is not None:
+            peer = self.workers.get(cohost)
+            if (not peer or matches != [peer] or peer["name"] != name
+                    or peer["role"] == approved["role"] or peer["arch"] != approved["arch"]
+                    or peer["project"] != project or peer["pool"] != pool):
+                raise Conflict("Expected the other role on the same approved zone")
+            status = peer["status"]
+        elif matches:
+            raise Conflict("Worker name already in use")
         enrollment, identity = self.db.execute(
             "SELECT enrollment,identity FROM pairing WHERE code=?", (code,)).fetchone()
         worker = secrets.token_hex(12)
         self.record(worker, "register", dict(approved, name=name, pool=pool, project=project,
-                                             status="active", identity=identity, enrollment=enrollment))
+                                             status=status, identity=identity, enrollment=enrollment))
+        if cohost is not None:
+            builder, verifier = (worker, cohost) if approved["role"] == "build" else (cohost, worker)
+            self.record(builder, "cohost", dict(verifier=verifier))
         self.db.execute("DELETE FROM pairing WHERE code=?", (code,))
         return worker
 
@@ -109,6 +122,11 @@ class Fleet:
         if state["status"] == "revoked":
             raise Conflict("Decommissioned worker")
         target = {"drain": "draining", "resume": "active", "revoke": "revoked"}[action]
+        for item in self.workers.values():
+            if item.get("verifier") == worker:
+                raise Conflict("Manage the linked zone through its builder")
+        if "verifier" in state:
+            self.record(state["verifier"], action, dict(status=target))
         self.record(worker, action, dict(status=target))
 
     def authenticate(self, credential):

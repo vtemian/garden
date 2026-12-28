@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from garden import compute
 from garden.fleet import Denied, Fleet
 from garden.ledger import Conflict, journal
 
@@ -65,6 +66,49 @@ class FleetTest(unittest.TestCase):
             self.now += 601
             with self.assertRaises(Conflict):
                 fleet.lookup(code)
+
+    def test_operator_groups_roles_without_sharing_authority(self):
+        root = self.db.parent
+        with journal(self.db) as tx:
+            f = Fleet(tx)
+            code = f.announce(ENROLL, KEY, "amd64", ["zipci"], 1, RUNTIME)
+            verifier = f.register(code, "Bastion", f.lookup(code))
+            f.manage(verifier, "drain")
+            for arch, tools in [("arm64", ["codex"]), ("amd64", ["zipci"])]:
+                token = "6" if arch == "arm64" else "7"
+                code = f.announce(token*64, "a"+token*63, arch, tools, 1, RUNTIME)
+                with self.assertRaises(Conflict):
+                    f.register(code, "Bastion", f.lookup(code), cohost=verifier)
+            code = f.announce("4"*64, "5"*64, "amd64", ["codex", "claude"], 1, "b"*64)
+            spec = f.lookup(code)
+            for name, peer in [("Bastion",None), ("elsewhere",verifier), ("Bastion","x"*24)]:
+                with self.assertRaises(Conflict):
+                    f.register(code, name, spec, cohost=peer)
+            builder = compute.manage(root, tx, "register", request="link-builder", code=code,
+                                     name="Bastion", spec=spec, cohost=verifier)["worker"]
+        with journal(self.db) as tx:
+            f = Fleet(tx)
+            self.assertEqual(f.authenticate("5"*64)["status"], "draining")
+            self.assertEqual(f.authenticate(KEY)["tools"], ["zipci"])
+            with self.assertRaises(Denied):
+                f.heartbeat(f.authenticate(KEY), ready=["codex"])
+            with self.assertRaises(Conflict):
+                f.manage(verifier, "resume")
+            f.manage(builder, "resume")
+            f.heartbeat(f.authenticate("5"*64), ready=["claude"])
+            f.heartbeat(f.authenticate(KEY))
+            task = tx.command("req-start", "start", unit=3, fee=8)
+            tx.record(task, "claim", "host", stage="working", operation="verify", worker=verifier,
+                      expires=tx.clock()+60)
+        zone, = compute.view(root)["workers"]
+        self.assertEqual((zone["id"], zone["ready"], zone["running"], zone["slots"]),
+                         (builder, ["claude"], 1, 2))
+        self.assertEqual(zone["verification"]["status"], "active")
+        self.assertEqual(zone["verification"]["ready"], ["zipci"])
+        self.assertEqual(compute.goals(root, "zone="+builder)["count"], 1)
+        with journal(self.db) as tx:
+            Fleet(tx).manage(builder, "revoke")
+        self.assertEqual(compute.view(root)["workers"], [])
 
     def test_metrics_reflect_host_deltas_and_only_keep_the_last_sample(self):
         from garden.metrics import Sampler

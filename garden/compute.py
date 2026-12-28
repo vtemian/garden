@@ -61,7 +61,7 @@ def manage(root, tx, action, request=None, **args):
             policy = json.loads((root.parent / "edge/config.json").read_text())["projects"]["parcel"]
             if spec["runtime"] != policy["profile"] or spec["arch"] != "amd64":
                 raise Conflict("Unrecognized verification profile")
-        worker = fleet.register(args["code"], args["name"], args["spec"])
+        worker = fleet.register(args["code"], args["name"], args["spec"], cohost=args.get("cohost"))
     else:
         worker = args["worker"]
         fleet.manage(worker, action)
@@ -105,7 +105,15 @@ def view(root):
             environments.append(dict(id=job["workspace"], worker=owner["id"], name=owner["name"],
                                      project=job["project"], branch="proposal", base=job["base"],
                                      agent=job["provider"], services=[], started=job["ready"]))
-        return dict(workers=workers, environments=environments, now=now)
+        linked = set()
+        for builder in workers:
+            if check := by_id.get(builder.get("verifier")):
+                linked.add(check["id"])
+                builder["verification"] = check
+                builder["running"] += check["running"]
+                builder["slots"] += check["slots"]
+        return dict(workers=[w for w in workers if w["id"] not in linked],
+                    environments=environments, now=now)
 
 
 def goals(root, query):
@@ -115,6 +123,9 @@ def goals(root, query):
     term = args.get("q", "").strip().casefold()
     with journal(root / "events.sqlite", write=False, create=False) as tx:
         tasks = [summary(t) for t in reversed(tx.tasks.values())]
+        zones = {w["verifier"]: w["id"] for w in Fleet(tx).public() if "verifier" in w}
+        for task in tasks:
+            task["zone"] = zones.get(task["zone"], task["zone"])
         found = [t for t in tasks if (not args.get("zone") or args["zone"] == t["zone"])
                  and (not args.get("state") or args["state"] == t["state"])
                  and (not term or term in " ".join((t["title"], t["tool"], t["id"])).casefold())]

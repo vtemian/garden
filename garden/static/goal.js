@@ -11,7 +11,7 @@ function routeMap(t, events) {
   function zone(operation) {
     const run = recent.findLast(e => e.kind === "claimed" && e.data.operation === operation);
     if (!run) return "";
-    const w = fleet.workers.find(item => item.id === run.data.worker);
+    const w = fleet.workers.find(item => item.id === run.data.worker || item.verifier === run.data.worker);
     return (w ? hardware(w.arch)+" " : "") + escape(run.data.worker_name);
   }
   const stages = [
