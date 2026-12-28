@@ -115,6 +115,8 @@ class Journal:
         for task, state in self.tasks.items():
             if state["stage"] not in {"queued", "repair"}:
                 continue
+            if state.get("resume_after", 0) > self.clock():
+                continue
             if state["after"] and self.tasks[state["after"]]["stage"] != "landed":
                 continue
             if state["provider"] not in providers:
