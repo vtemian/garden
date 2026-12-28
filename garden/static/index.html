@@ -6,6 +6,7 @@
   <title>Garden · Parcel</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/history.js"></script>
+  <script defer src="/navigation.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -14,12 +15,17 @@
       <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
         <path d="M16 28C16 14 2 21 2 6q14 0 14 15C16 7 22 3 30 3c0 12-9 12-12 17v8z"/>
         <path d="M6 28q3-6 10-1 6-5 11 1z"/>
-      </svg>Garden
+      </svg><span>Garden</span>
+      <button id="collapse" aria-label="Toggle projects" data-icon="sidebar"></button>
     </div>
-    <button class="new" id="new">＋ &nbsp; New goal</button>
-    <div class="rail"><span>Goals</span><span id="count"></span></div>
+    <div class="tools">
+      <button id="new" data-icon="edit">New goal</button>
+      <button id="search" aria-label="Find goal" data-icon="search"></button>
+    </div>
+    <input id="find" type="search" placeholder="Find a goal" aria-label="Search goals" hidden>
     <nav id="goals" aria-label="Goals"></nav>
     <footer><span id="connection" role="status">Connecting…</span><small id="build"></small></footer>
+    <span id="count" hidden></span>
   </aside>
   <main>
     <header><span>Project &nbsp; / &nbsp; <b>Parcel</b></span><code id="branch"></code></header>

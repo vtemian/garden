@@ -41,3 +41,17 @@ test("reconnect follows the server cursor across filtered events and shorter res
   assert.equal(feed.events.length, 1);
   assert.equal(urls[2], "/api/changes?since=14&goal=goal");
 });
+
+test("long projects keep the selected goal visible when folded to eight titles", () => {
+  const elements = {"#count":{}, "#goals":{}, "#find":{value:""}};
+  const context = {$:id=>elements[id], title:t=>t.id, short:s=>s, escape:s=>s, phase, labels:{queued:"Queued"}};
+  const goals = Array.from({length:1000}, (_,j) => ({id:"goal"+j, project:"parcel", stage:"queued"}));
+  require("node:vm").runInNewContext(require("node:fs").readFileSync("garden/static/navigation.js","utf8"), context);
+  context.sidebar(goals, "goal0");
+  assert.equal(elements["#count"].textContent, 1000);
+  assert.equal(elements["#goals"].innerHTML.match(/<a href/g).length, 9);
+  elements["#find"].value = "goal415";
+  context.sidebar(goals);
+  assert.match(elements["#goals"].innerHTML, /#goal415/);
+  assert.doesNotMatch(elements["#goals"].innerHTML, /#goal414/);
+});

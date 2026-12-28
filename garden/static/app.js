@@ -151,13 +151,12 @@ function render() {
   const key = current?.id + "/" + current?.version + "/" + overview.cursor;
   if (key === lastRender) return;
   lastRender = key;
-  $("#count").textContent = data.tasks.length;
-  $("#goals").innerHTML = data.tasks.slice().reverse().map(t => `<a href="#${t.id}" class="${current.id === t.id ? "active" : ""}">
-    ${title(t)}<small>${short(t.id)} · ${labels[t.stage]}</small></a>`).join("");
+  sidebar(data.tasks, current?.id);
   $("#work").innerHTML = current ? detail(current, data.events.filter(e => e.task === current.id)) :
     '<div class="case"><h1>Parcel pricing</h1><p>Start a goal to update the Python sample. You review the diff before it lands.</p></div>';
 }
 $("#new").disabled = true;
+initNavigation();
 window.onhashchange = refresh;
 setInterval(() => {
   if ($("#elapsed") && current?.stage === "working" && data.online) {

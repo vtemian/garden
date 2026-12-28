@@ -1,24 +1,44 @@
-:root {font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1d3129; background: #f6f7f3; --line: #dde4de; --green: #126544}
-* {box-sizing: border-box}
-body {margin: 0; display: grid; grid-template-columns: 262px minmax(0, 1fr)}
-aside {display: flex; flex-direction: column; background:#12372c; color:#f3fff2; padding: 21px 16px; height:100vh; position:sticky; top:0}
-.brand {display:flex; align-items:center; gap:9px; font-size:24px; font-weight:650; letter-spacing:-1px; margin:0 10px 24px}
-svg, #connection {color:#b6ed9e}
+:root {font:15px/1.5 Inter, system-ui, sans-serif; color:#153b30; background:white; --line:#d7e2dc; --green:#146947; --slate:#50635c; --yellow:#f5c542}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {margin:0; display:grid; grid-template-columns:clamp(268px,24vw,338px) minmax(0,1fr)}
+aside {display:flex; flex-direction:column; background:#1b211f; color:white; padding:0 10px; height:100dvh; position:sticky; top:0}
+.brand, .tools, aside button, aside a {display:flex; align-items:center; gap:12px}
+.brand {font-size:23px; font-weight:600; letter-spacing:-.03em; padding-left:8px; min-height:76px; gap:9px}
+.brand > svg {color:#c2e8ae}
+svg {flex-shrink:0; vertical-align:middle}
+aside button, aside a {background:transparent; color:inherit; border:0; padding:0 12px; height:41px; font-size:15px; font-weight:500; text-decoration:none; border-radius:10px}
+aside button:hover, aside a:hover, aside .active {background:#343c39}
+aside small, #count, #zones {color:#b2c9be; margin-left:auto; font-size:13px}
+#collapse, #search {margin-left:auto; color:#c7cecb}
+#new {flex:1}
+#find {background:#343c39; border:0; color:white}
+nav {overflow:auto; flex:1; padding:17px 0}
+nav button {height:36px; width:100%}
+nav button:not(:first-child) {margin-top:8px}
+nav a, nav button.more {height:32px; padding-left:42px; margin:0; font-size:14.5px; font-weight:400; color:#dfe4e1}
+nav button.more {color:#9caea5}
+nav a > span:first-child {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
+.indicator {margin-left:auto; display:flex; color:#abb7b1}
+.is-review {background:#244632; padding:1px 9px; border-radius:14px; color:#c2e8ae; font-size:13px}
+.is-landed {color:#c6b3e8}
+.is-failed, .is-rejected {color:#ffb6a6}
+.is-waiting {color:#9dc5ff}
+.spinner {border:2px solid var(--yellow); border-left-color:#646650; border-radius:50%; width:15px; height:15px; animation:turn 2s linear infinite}
+@keyframes turn {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {.spinner {animation:none}}
+footer {border-top:1px solid #39423e; font-size:13px; padding:10px 12px}
+footer small {display:block}
+body.collapsed {grid-template-columns:64px minmax(0,1fr)}
+.collapsed aside > :not(.brand), .collapsed .brand > :not(button) {display:none}
+.collapsed .brand {padding:0}
 button, input, select, textarea {font: inherit; border: 1px solid #ced9d1; border-radius: 8px; padding:9px 14px; color:inherit; background:white}
 button {cursor:pointer; font-weight:600; font-size:14px; transition:filter .15s}
 button:hover {filter:brightness(.93)}
 button:disabled {opacity:.55; cursor:wait}
 button + button {margin-left:8px}
 .primary {background:var(--green); color:white; border-color:var(--green)}
-.new {color:#163d2f; background:#c1f3a5; border:none; padding:12px}
-.rail, header, .row, h3 {display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap}
-.rail {font-size:11px; font-weight:600; color:#adc4b7; text-transform:uppercase; letter-spacing:1.6px; margin:30px 12px 10px}
-nav {overflow:auto}
-nav a {display:block; text-decoration:none; padding:13px 14px; font-weight:550; border-radius:8px; color:#e7f2eb; margin-bottom:4px}
-nav a:hover, nav a.active {background:#275040}
-nav a.active {box-shadow:inset 3px 0 #b6ed9e}
-aside small {display:block; color:#acc4b8; margin-top:4px; font-size:12px}
-footer {padding:18px 12px 0; margin-top:auto; border-top:1px solid #345649; font-size:13px}
+.row, header, h3 {display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap}
 header {height:72px; border-bottom:1px solid var(--line); padding:0 4%; background:white}
 .case {margin:36px auto; width:92%; max-width:1200px}
 small, code {font: 12px/1.5 ui-monospace, Menlo, monospace; overflow-wrap:anywhere; color:#586d63}
@@ -31,7 +51,7 @@ a, .pass {color:var(--green)}
 .fail {color:#a03923}
 .badge {font-size:13px; font-weight:600; padding:4px 12px; border-radius:24px; background:#e4e9e3}
 .review,.waiting,.repair,.notice {color:#805315; background:#fff0cd}
-.working,.landing {color:#115984; background:#dbeefa}
+.working,.checking,.landing {color:#654b00; background:#fff2b7}
 .landed {color:#10613f; background:#d6f1dc}
 .failed,.rejected {color:#a03923; background:#fbe2d7}
 .notice {padding:12px; border-radius:8px}
@@ -63,14 +83,14 @@ label {font-weight:550; font-size:13px; flex:1}
 input, textarea, select {display:block; width:100%; margin:6px 0 16px; font-size:15px; font-weight:400}
 dialog button.primary {width:100%; padding:12px}
 #error {position:fixed; bottom:20px; right:20px; background:#a03923; color:white; padding:14px; border-radius:8px}
-@media(max-width:980px) {.columns {grid-template-columns:100%} body {grid-template-columns:216px minmax(0,1fr)}}
-@media(max-width:700px) {
-  body {display:block}
-  aside {height:auto; position:static; display:grid; grid-template-columns:1fr auto; gap:16px; padding:14px}
-  .brand {margin:0}
-  .rail {display:none}
-  nav,footer {grid-column:span 2; display:flex; gap:10px; padding:0; border:none; justify-content:space-between}
-  nav a {flex-shrink:0; font-size:13px; padding:8px 12px}
+@media(max-width:980px) {.columns {grid-template-columns:100%}}
+@media(max-width:760px) {
+  body, body.collapsed {display:block}
+  aside {height:auto; position:static; display:grid; grid-template-columns:1fr auto; padding:0 10px}
+  .brand {min-height:54px}
+  .collapsed aside .brand span {display:block}
+  nav,footer,#find {grid-column:span 2; padding:0; max-height:190px}
+  footer small {display:inline; margin-left:12px}
   header {height:50px}
   .case {margin:20px auto}
   ol {font-size:11px}
