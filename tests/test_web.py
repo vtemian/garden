@@ -95,6 +95,11 @@ class WebTest(unittest.TestCase):
         self.assertEqual((status, data["count"], len(data["tasks"])), (200, 1000, 100))
         self.assertEqual(data["tasks"][0]["title"], "899 per item + 8 fee")
         self.assertEqual(data["workers"][0]["running"], 1)
+        active = data["workers"][0]["active"][0]
+        self.assertNotIn(active, data["tasks"])  # Worker details are independent of pagination.
+        self.assertEqual(active["tool"], "codex")
+        self.assertGreaterEqual(active["started"], active["created"])
+        self.assertEqual(data["environments"][0]["running"], 1)
         for key in ["identity", "enrollment", "lease", "withheld"]:
             self.assertNotIn(key, json.dumps(data))
         filtered = self.request(path=f"/api/compute?state=working&zone={worker}&q=Codex")[1]

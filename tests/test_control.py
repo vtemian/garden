@@ -61,6 +61,11 @@ class ControlTest(unittest.TestCase):
         self.assertIsNone(self.rpc("claim", BUILD))
         check = self.rpc("claim", VERIFY)
         self.assertEqual(check["payload"]["candidate"], sha)
+        from garden.compute import view
+        overview = view(self.api.root, "q=ZipCI")
+        self.assertEqual(overview["tasks"][0]["tool"], "zipci")
+        self.assertEqual([w["running"] for w in overview["workers"]], [0, 1])
+        self.assertEqual([e["running"] for e in overview["environments"]], [0, 1])
         args.update(lease=check["lease"])
         with self.assertRaises(Conflict):
             self.rpc("submit", BUILD, **args, evidence={})

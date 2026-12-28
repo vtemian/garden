@@ -78,7 +78,7 @@ def claim(tx, worker, head, policies):
         now = tx.clock()
         assignment = dict(worker=worker["id"], worker_name=worker["name"], operation=worker["role"],
                           lease=uuid4().hex, expires=now + RENEW_SECONDS, deadline=now + TURN_SECONDS + 15,
-                          stage="working", reason="", runtime_id=worker["runtime"])
+                          stage="working", started=now, reason="", runtime_id=worker["runtime"])
         if not verifying:
             assignment.update(base=head, builder=worker["id"], attempts=job["attempts"] + 1,
                               stamp=int(now), profile=policy["profile"], build_image=worker["runtime"])

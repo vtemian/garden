@@ -41,10 +41,12 @@ def manage(root, tx, action, request=None, **args):
 def summary(task):
     # Queued work has no placement. Keep completed placements for inspection.
     placed = task["stage"] not in {"queued", "repair", "checking"}
+    operation = task.get("operation") if placed else None
+    tool = "zipci" if operation == "verify" or task["stage"] == "checking" else task["provider"]
     return dict(id=task["id"], state=task["stage"], provider=task["provider"],
                 title=f"{task['goal']['unit']} per item + {task['goal']['fee']} fee",
                 zone=task.get("worker") if placed else None, name=task.get("worker_name") if placed else None,
-                operation=task.get("operation") if placed else None,
+                operation=operation, tool=tool, started=task.get("started") if placed else None,
                 created=task["created"], updated=task["updated"])
 
 
@@ -56,13 +58,19 @@ def view(root, query):
     with journal(root / "events.sqlite", write=False, create=False) as tx:
         workers = Fleet(tx).public()
         tasks = [summary(t) for t in reversed(tx.tasks.values())]
+        active = {}
+        for task in tasks:
+            if task["state"] == "working":
+                active.setdefault(task["zone"], []).append(task)
         for w in workers:
-            w["running"] = sum(t["state"] == "working" and t["zone"] == w["id"] for t in tasks)
+            w["active"] = active.get(w["id"], [])
+            w["running"] = len(w["active"])
         environments = [dict(worker=w["id"], name=w["name"], runtime=w["runtime"], tool=tool,
+                             running=sum(t["tool"] == tool for t in w["active"]),
                              online=w["online"]) for w in workers for tool in w["tools"]]
         found = [t for t in tasks if (not args.get("zone") or args["zone"] == t["zone"])
                  and (not args.get("state") or args["state"] == t["state"])
-                 and (not term or term in (t["title"] + " " + t["provider"] + " " + t["id"]).casefold())]
+                 and (not term or term in " ".join((t["title"], t["tool"], t["id"])).casefold())]
         page = min(page, max(1, (len(found) + limit - 1) // limit))
         return dict(workers=workers, environments=environments, recent=tasks[:2],
                     tasks=found[(page - 1) * limit:page * limit], page=page, limit=limit,
