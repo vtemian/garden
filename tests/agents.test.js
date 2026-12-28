@@ -37,3 +37,21 @@ test("losing the selected agent does not silently choose another",()=>{
   c.fleet.workers[0].role = "verify";
   assert.doesNotMatch(c.picker(), /Sign in/);
 });
+
+test("manage sign-ins is scoped to the enabled worker and survives sample refresh",()=>{
+  const c = setup(["codex"]);
+  const worker = c.fleet.workers[0];
+  assert.match(c.picker(), /Manage sign-ins/);
+  c.showWorkerAgents(worker);
+  const target = c.$("#workerAgents");
+  assert.match(target.innerHTML,/data-operation="logout"/);
+  assert.match(target.innerHTML,/data-operation="login"/);
+  vm.runInNewContext('authFlow = {target:$("#workerAgents")}',c);
+  target.innerHTML = "active challenge";
+  c.showWorkerAgents(worker);
+  assert.equal(target.innerHTML,"active challenge");
+  worker.signins = false;
+  c.showWorkerAgents(worker);
+  assert.equal(target.hidden,true);
+  assert.doesNotMatch(c.picker(),/Manage sign-ins/);
+});

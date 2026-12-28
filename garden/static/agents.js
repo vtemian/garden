@@ -22,17 +22,36 @@ function agentRows(worker, manage = false) {
 
 function picker() {
   const workers = fleet.workers.filter(w => w.role === "build");
-  return workers.map(w => `<div class="agent-heading">Agents ${workerMark(w)}</div>${agentRows(w)}`).join("") ||
+  return workers.map(w => `<div class="agent-heading">Agents ${workerMark(w)}</div>${agentRows(w)}
+    ${w.signins && w.ready.length ? `<button type="button" class="manage-agents" data-worker="${w.id}">
+      ${icon("filters",17)} Manage sign-ins ${icon("arrow",15)}</button>` : ""}`).join("") ||
     '<div class="agent-heading">No builders connected</div>';
 }
 
-function updateAgents() {
+function showWorkerAgents(worker) {
+  const target = $("#workerAgents");
+  target.hidden = !worker.signins;
+  if (target.hidden || authFlow?.target === target) return;
+  checkSync();
+  const html = `<h3>Agent sign-ins <span>${icon("lock",15)} Only on ${escape(worker.name)}</span></h3>
+    ${agentRows(worker, true)}`;
+  if (target.dataset.view !== html) {
+    target.innerHTML = html;
+    target.dataset.view = html;
+  }
+}
+
+function checkSync() {
   if (syncing) {
     const w = fleet.workers.find(item => item.id === syncing.worker);
     const ready = w?.ready.includes(syncing.provider);
     if (!w || (ready === syncing.signed && (!ready || data.worker.providers.includes(syncing.provider))) ||
         Date.now() >= syncing.until) syncing = null;
   }
+}
+
+function updateAgents() {
+  checkSync();
   const menu = $("#agentMenu"), trigger = $("#provider");
   trigger.setAttribute("aria-expanded", String(!menu.hidden));
   const selected = chosenAgent && (data.worker.providers.includes(chosenAgent) || syncing?.provider === chosenAgent);
@@ -51,7 +70,7 @@ function updateAgents() {
 function toggleAgents(open) {
   const menu = $("#agentMenu");
   menu.hidden = !open;
-  if (!open) authFlow?.close();
+  if (!open && authFlow?.target === menu) authFlow.close();
   updateAgents();
   if (open) menu.scrollIntoView({block:"nearest"});
 }
@@ -64,11 +83,12 @@ function startAgent(target, w, provider, operation) {
     authFlow = null;
     if (success) {
       syncing = {worker:w.id, provider, signed:login, until:Date.now()+30000};
-      if (login) chosenAgent = provider;
+      if (login && target === $("#agentMenu")) chosenAgent = provider;
       sampled = 0;
       refresh();
     }
     updateAgents();
+    if ($("#worker").open) workerPanel();
   });
   authFlow.show("starting");
   authFlow.request(operation);
@@ -78,7 +98,12 @@ function startAgent(target, w, provider, operation) {
 function initAgents() {
   const menu = $("#agentMenu");
   $("#provider").onclick = () => toggleAgents(menu.hidden);
-  menu.onclick = event => {
+  const panel = $("#workerAgents");
+  $("#worker").addEventListener("close", () => {
+    if (authFlow?.target === panel) authFlow.close();
+  });
+  menu.onclick = panel.onclick = event => {
+    if (event.target.closest("[data-worker]")) return toggleAgents(false);
     const row = event.target.closest("[data-agent]");
     if (!row || row.disabled) return;
     const {agent, operation, zone} = row.dataset;
@@ -88,7 +113,10 @@ function initAgents() {
       chosenAgent = agent;
       toggleAgents(false);
       $("#intent").focus();
-    } else startAgent(menu, w, agent, operation);
+    } else {
+      if (operation === "logout" && !confirm(`Sign out of ${toolName(agent)} on ${w.name}?`)) return;
+      startAgent(event.currentTarget, w, agent, operation);
+    }
   };
   document.addEventListener("click", event => {
     if (!menu.hidden && !event.target.closest("#provider") && !event.composedPath().includes(menu)) toggleAgents(false);
