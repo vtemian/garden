@@ -67,3 +67,12 @@ class LedgerTest(unittest.TestCase):
             with self.assertRaises(Conflict):
                 tx.command("req-again", "answer", **args)
             self.assertEqual(tx.claim("base", ["codex"])["answer"], "Cents")
+
+    def test_long_audit_reader_does_not_block_replay_or_new_events(self):
+        with journal(self.path, write=False) as reader:
+            with self.open() as writer:
+                self.assertEqual(writer.command("req-start", "start", unit=3, fee=0), self.task)
+                writer.claim("base", ["codex"])
+            self.assertEqual(reader.db.execute("SELECT COUNT(*) FROM events").fetchone()[0], 1)
+        with self.open() as tx:
+            self.assertEqual(len(tx.events), 2)

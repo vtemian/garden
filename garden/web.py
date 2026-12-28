@@ -5,6 +5,7 @@ import json
 import os
 import re
 import socketserver
+import sqlite3
 import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -106,6 +107,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size))
             with journal(self.server.root / "events.sqlite") as tx:
                 task = tx.command(**body)
+        except sqlite3.OperationalError:
+            return self.reply(503, {"error": "Journal unavailable. Retry with the same request ID."})
         except Conflict as exc:
             return self.reply(409, {"error": str(exc)})
         except (ValueError, KeyError, TypeError, RecursionError):

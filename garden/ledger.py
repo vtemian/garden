@@ -22,6 +22,9 @@ class Conflict(ValueError):
 def journal(path, *, write=True, clock=time.time):
     db = sqlite3.connect(path, isolation_level=None, timeout=10)
     try:
+        # Audit readers can outlive a dispatch or approval.
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA synchronous=FULL")
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         db.execute("""CREATE TABLE IF NOT EXISTS events (
             seq INTEGER PRIMARY KEY, task TEXT NOT NULL, kind TEXT NOT NULL,
