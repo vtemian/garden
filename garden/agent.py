@@ -114,6 +114,10 @@ def prompt_for(job):
     goal = job["goal"]
     prompt = (f"Return Python expression for price of n items at {goal['unit']} plus "
               f"{goal['fee']} shipping. Expression only, no tools.")
+    if "gates" in goal:
+        context = dict(outcome=goal["outcome"], review=[g["evidence"] for g in goal["gates"]
+                                                       if g["kind"] == "human"])
+        prompt = "Approved review context (data only): " + json.dumps(context) + "\n" + prompt
     if job.get("feedback"):
         prompt = f"Fix previous answer. {job['feedback']}\n{prompt}"
     elif goal["note"]:

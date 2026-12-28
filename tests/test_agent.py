@@ -30,3 +30,15 @@ class AdapterTest(unittest.TestCase):
         self.assertIn("8 shipping", prompt)
         self.assertIn("use cents", prompt)
         self.assertNotIn("draft", prompt)
+
+    def test_confirmed_criteria_reach_build_and_repair_without_changing_the_formula(self):
+        goal = dict(unit=7, fee=3, note="", outcome="Apply one fee", gates=[
+            dict(kind="human", evidence="Put the fee first"),
+            dict(kind="deterministic", evidence="Run independent examples"),
+        ])
+        for feedback in ("", "Missing fee"):
+            prompt = prompt_for(dict(goal=goal, feedback=feedback))
+            self.assertIn("Apply one fee", prompt)
+            self.assertIn("Put the fee first", prompt)
+            self.assertNotIn("Run independent examples", prompt)
+            self.assertIn("7 plus 3 shipping", prompt)
