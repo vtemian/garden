@@ -1,8 +1,9 @@
 import json
 import subprocess
 import unittest
+from unittest.mock import patch
 
-from garden.sandbox import decode, launch, stream
+from garden.sandbox import decode, launch, stop, stream
 
 USAGE = dict(usage=dict(session="agent", outcome="ok", cost=0, tokens=300))
 
@@ -35,9 +36,13 @@ class SandboxTest(unittest.TestCase):
                 list(stream(proc, lambda: None))
 
     def test_only_host_pinned_offline_image_and_read_only_mounts(self):
-        config = dict(image="sha256:" + "1"*64, model="/model")
+        config = dict(image="sha256:" + "1"*64, profile="/private/profile")
         argv = launch("codex", "lease", config)
-        self.assertIn("--network=none", argv)
+        for provider in ("codex", "claude"):
+            command = launch(provider, "lease", config)
+            self.assertNotIn("/private/profile", str(command))
+            self.assertNotIn("--env-file", command)
+            self.assertIn("--network=none", command)
         self.assertIn("--cpus=3", argv)
         self.assertIn("--cpu-shares=64", argv)
         self.assertIn("--cap-drop=ALL", argv)
@@ -52,3 +57,12 @@ class SandboxTest(unittest.TestCase):
         usage, event = self.decode({"usage": {"outcome": "invalid", "session": "", "cost": 0}})
         self.assertEqual(usage["outcome"], "invalid")
         self.assertIsNone(event)
+
+    def test_recovery_refuses_to_overlap_a_surviving_model_container(self):
+        with patch("garden.sandbox.running_turns", return_value={"garden-model-lease"}), \
+                patch("garden.sandbox.subprocess.run") as run:
+            run.return_value.returncode = 1
+            with self.assertRaises(RuntimeError):
+                stop("lease")
+            self.assertEqual(run.call_args.args[0],
+                             ["docker", "rm", "-f", "garden-model-lease", "garden-turn-lease"])

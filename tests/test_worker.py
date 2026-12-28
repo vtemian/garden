@@ -1,10 +1,12 @@
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from garden.ledger import Conflict
-from garden.worker import credentials, execute
+from garden.worker import credentials, execute, ready_tools
 
 
 class WorkerTest(unittest.TestCase):
@@ -48,3 +50,16 @@ class WorkerTest(unittest.TestCase):
         with patch("garden.zipci.run", side_effect=OSError):
             execute(self.rpc, self.config, 0, self.assignment | {"operation": "verify"})
         self.assertEqual([c.args[0] for c in self.rpc.mock_calls], ["renew", "log", "interrupt"])
+
+    def test_only_fresh_signed_in_tools_on_the_enrolled_image_are_ready(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / "build.sock"
+            cfg = dict(brokers=[str(path)], tools=["claude", "codex"], runtime="abc")
+            self.assertEqual(ready_tools(cfg), [])
+            status = path.with_suffix(".ready")
+            status.write_text(json.dumps(dict(codex="sha256:abc", claude="sha256:def", other="sha256:abc")))
+            self.assertEqual(ready_tools(cfg), ["codex"])
+            os.utime(status, (0, 0))
+            self.assertEqual(ready_tools(cfg), [])
+            status.write_text("invalid")
+            self.assertEqual(ready_tools(cfg), [])

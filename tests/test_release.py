@@ -13,7 +13,7 @@ class ReleaseTest(unittest.TestCase):
     def test_guest_and_host_compare_every_file_and_mode(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name) / ("a"*40)
-            for path in ("ops/install-stage.sh", "runtime/fetch-model.sh", ".gitignore", "garden/web.py"):
+            for path in ("ops/install-stage.sh", "runtime/Dockerfile", ".gitignore", "garden/web.py"):
                 (root / path).parent.mkdir(exist_ok=True, parents=True)
                 (root / path).write_text("# test")
             (root / "ops/install-stage.sh").chmod(0o700)

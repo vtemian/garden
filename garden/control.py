@@ -47,7 +47,7 @@ class Control:
             scheduler.reap(tx, fleet)
             verifier.reconcile(tx, self.repo, self.policies)
             tools = {tool for w in fleet.public() if w["online"] and w["status"] == "active"
-                     and w["role"] == "build" for tool in w["tools"]}
+                     and w["role"] == "build" for tool in w["ready"]}
         supervisor.pulse(self.root, sorted(tools))
 
     def rpc(self, action, credential, **data):
@@ -61,10 +61,13 @@ class Control:
                 if data.get("scope") != scope:
                     raise Conflict("Changed capabilities require new enrollment")
             if action == "heartbeat":
-                fleet.heartbeat(worker, data.get("metrics"))
+                fleet.heartbeat(worker, data.get("metrics"), data.get("ready"))
                 return worker["status"]
             if action == "claim":
-                job = scheduler.claim(tx, worker, self.repo.head(), self.policies)
+                ready = next(w["ready"] for w in fleet.public() if w["id"] == worker["id"])
+                if not ready:
+                    return None
+                job = scheduler.claim(tx, dict(worker, tools=ready), self.repo.head(), self.policies)
                 if job is None:
                     return None
                 task = job["id"]

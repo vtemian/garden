@@ -90,7 +90,8 @@ function detail(t, events) {
     repair: ["cancel"], checking: ["cancel"], working: ["cancel"], landed: [], landing: []}[t.stage] || ["retry"];
   const parent = data.jobs.get(t.after);
   const usage = events.flatMap(e => e.data.usage ? [e.data.usage] : []);
-  const cost = usage.reduce((sum, u) => sum + u.cost, 0);
+  const cost = usage.length && usage.every(u => Number.isFinite(u.cost)) ?
+    "$" + usage.reduce((sum, u) => sum + u.cost, 0).toFixed(3) : "—";
   const log = events.slice().reverse().map(e => {
     const d = e.data;
     const message = d.log || d.question || d.answer || d.runtime || d.landed?.slice(0,8) ||
@@ -104,7 +105,7 @@ function detail(t, events) {
   }).join("");
   const execution = `
       <p>Turns ${t.attempts}/${data.budget.turns} · Repairs ${t.repairs}/${data.budget.repairs} · Limit ${data.budget.seconds}s per turn</p>
-      <p><span id="elapsed">${Math.round(t.updated-t.created)}s to last event</span> · ${usage.length ? "$"+cost.toFixed(3) : "—"} reported API cost</p>
+      <p><span id="elapsed">${Math.round(t.updated-t.created)}s to last event</span> · ${cost} reported API cost</p>
       ${t.goal.note ? `<p>First attempt · ${escape(t.goal.note)}</p>` : ""}
       <details><summary>Event history · ${events.length}</summary><pre>${escape(JSON.stringify(events, null, 2))}</pre></details>
   `;

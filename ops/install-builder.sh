@@ -11,15 +11,22 @@ runner=$root/runner
 image=$(cat "$runner/daemon.id")
 [[ $image =~ ^sha256:[0-9a-f]{64}$ ]]
 docker image inspect "$image" >/dev/null
+native=$(cat "$runner/native.id")
+[[ $native =~ ^sha256:[0-9a-f]{64}$ ]]
+docker image inspect "$native" >/dev/null
 mkdir -p "$runner/broker" "$runner/data"
 endpoint=$(python3 -B - "$runner" <<'PY'
 import ipaddress,json,sys
 from pathlib import Path
+from garden.model import profile_path
 root = Path(sys.argv[1])
 cfg = json.loads((root / "worker.json").read_text())
 providers = json.loads((root / "providers.json").read_text())
-if (cfg["tools"] != list(providers) or len(providers) != 1
-        or next(iter(providers.values()))["image"] != "sha256:" + cfg["runtime"]
+native = (root / "native.id").read_text().strip()
+if (sorted(cfg["tools"]) != sorted(providers) or not providers.keys() <= {"codex", "claude"}
+        or not providers or "sha256:" + cfg["runtime"] != native
+        or any(spec["image"] != native or profile_path(key, spec) != root / "profiles" / key
+               for key, spec in providers.items())
         or cfg["brokers"] != ["/sockets/build.sock"] or cfg["relay"] != "/sockets/api.sock"
         or type(cfg["port"]) is not int or not (root / "ca.pem").is_file()):
     raise SystemExit("Check broker scope, image and connection settings")

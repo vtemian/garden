@@ -80,7 +80,7 @@ class Supervisor:
             if leases:
                 running = sandbox.running_turns()
                 for lease in leases:
-                    if sandbox.container_name(lease) in running:
+                    if {sandbox.container_name(lease), "garden-model-" + lease}.intersection(running):
                         sandbox.stop(lease)
             for task, job in tx.tasks.items():
                 if job["stage"] == "working":

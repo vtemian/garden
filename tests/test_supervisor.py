@@ -84,13 +84,18 @@ class SupervisorTest(unittest.TestCase):
             self.assertTrue(self.worker.step())
             self.assertFalse(self.worker.step())
 
-    @unittest.skipUnless(os.getenv("GARDEN_TEST_PROVIDERS"), "needs the offline Codex runtime")
-    def test_codex_worker(self):
-        import json
-        self.worker.providers = json.loads(Path(os.environ["GARDEN_TEST_PROVIDERS"]).read_text())
-        self.worker.step()
+    @unittest.skipUnless(os.getenv("GARDEN_TEST_IMAGE"), "requires Docker and the native image")
+    def test_real_checkout_is_offline_and_receives_only_one_model_result(self):
+        image = os.environ["GARDEN_TEST_IMAGE"]
+        self.worker.providers = {"codex": dict(image=image, description="native test")}
+        result = ("3*n + 8", dict(session="fixture", cost=None, outcome="ok"))
+        with patch("garden.model.call", return_value=result) as invoke:
+            self.worker.step()
+        invoke.assert_called_once()
         with journal(self.worker.db) as tx:
-            self.assertEqual(tx.tasks[self.task]["stage"], "review", tx.events)
+            task = tx.tasks[self.task]
+            self.assertEqual(task["stage"], "review", tx.events)
+            self.assertEqual(self.worker.repo.expression(task["candidate"]), "3*n + 8")
 
     def test_only_own_revoked_sandbox_is_removed_on_restart(self):
         with journal(self.worker.db) as tx:
@@ -114,3 +119,11 @@ class SupervisorTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.worker.recover()
         self.assertFalse(self.worker.db.exists())
+
+    def test_orphaned_inference_is_stopped_even_after_the_checkout_exited(self):
+        with journal(self.worker.db) as tx:
+            lease = tx.claim(self.worker.repo.head(), ["codex"])["lease"]
+        self.running.return_value = {"garden-model-" + lease, "garden-model-unrelated"}
+        with patch("garden.sandbox.stop") as stop:
+            self.worker.recover()
+        stop.assert_called_once_with(lease)

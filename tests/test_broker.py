@@ -1,4 +1,5 @@
 import json
+import os
 import socket
 import tempfile
 import threading
@@ -7,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from garden.broker import Broker, request
+from garden.worker import ready_tools
 
 
 class BrokerTest(unittest.TestCase):
@@ -18,6 +20,18 @@ class BrokerTest(unittest.TestCase):
         for extra in [dict(lease="stolen"), dict(provider="claude"), dict(mount="/"), dict(image="bad")]:
             with self.assertRaises(ValueError):
                 request(json.dumps(self.payload | extra).encode() + b"\n", self.providers)
+
+    def test_broker_advertises_images_without_secrets_for_each_login(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            providers = dict(codex=dict(image="one", profile="private"),
+                             claude=dict(image="two", profile="other"))
+            with Broker(root / "build.sock", providers, root / "active") as server:
+                with patch("garden.model.authenticated", side_effect=[True, False]) as check:
+                    server.service_actions()
+                    server.service_actions()
+                self.assertEqual(check.call_count, 2)
+                self.assertEqual(json.loads((root / "build.ready").read_text()), {"codex":"one"})
 
     def test_disconnect_cancels_and_cleans_before_next_launch(self):
         with tempfile.TemporaryDirectory() as name:
@@ -60,3 +74,17 @@ class BrokerTest(unittest.TestCase):
                     stop.assert_called_once_with(leases[0])
                     self.assertNotEqual(*leases)
                     self.assertFalse(marker.exists())
+
+    def test_long_request_refreshes_broker_liveness_without_reopening_login(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            path = root / "build.sock"
+            cfg = dict(brokers=[str(path)], tools=["codex","claude"], runtime="abc")
+            with Broker(path, self.providers, root / "active") as server:
+                server.readiness.write_text(json.dumps(dict(codex="sha256:abc")))
+                os.utime(server.readiness, (0, 0))
+                self.assertEqual(ready_tools(cfg), [])
+                with patch("garden.model.authenticated") as check:
+                    server.keep_alive()
+                    check.assert_not_called()
+                self.assertEqual(ready_tools(cfg), ["codex"])
