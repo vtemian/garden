@@ -6,6 +6,7 @@ import http.client
 import json
 import re
 import secrets
+import select
 import socket
 import ssl
 import time
@@ -95,6 +96,9 @@ def bridge(handler, listener, path, worker, pin):
                 command = read(stream)
                 if command["worker"] != worker or binding(root, worker) != pin:
                     return
+                if select.select([client], [], [], 0)[0]:
+                    # The web request expired while this connection was busy.
+                    continue
                 handler.wfile.write(frame(command))
                 reply = checked(command["provider"], read(handler.rfile))
                 client.sendall(frame(reply))

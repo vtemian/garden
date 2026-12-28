@@ -27,14 +27,21 @@ def signin(root, tx, action, worker, provider, token, code=""):
         raise Conflict("Wait for this agent to finish before signing out.")
     message = dict(action=action, worker=worker, runtime=target["runtime"],
                    provider=provider, token=token, code=code)
+    sent = False
     try:
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(1)
             sock.connect(str(path))
             sock.sendall(json.dumps(message).encode() + b"\n")
+            sent = True
             with sock.makefile("rb") as stream:
                 reply = json.loads(stream.readline(4096))
     except (OSError, ValueError):
+        if sent and action == "logout":
+            # The broker may have started logout before the reply was lost.
+            # Return a failure normally so the transaction commits the fence.
+            fleet.signing_out(worker, provider)
+            return dict(state="failed")
         raise Conflict("Sign-in service unavailable") from None
     if action == "logout" and reply["state"] == "starting":
         fleet.signing_out(worker, provider)
