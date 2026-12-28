@@ -113,16 +113,16 @@ def stream(process, heartbeat):
 
 
 def running_turns():
-    result = subprocess.run(["docker", "ps", "-a", "--filter", "name=^/garden-turn-",
+    result = subprocess.run(["docker", "ps", "-a", "--filter", "name=^/garden-(turn|model)-",
                              "--format", "{{.Names}}"], timeout=8, capture_output=True,
                             text=True, check=True)
     return set(result.stdout.splitlines())
 
 
 def stop(lease):
-    name = container_name(lease)
-    result = subprocess.run(["docker", "rm", "-f", name], timeout=8, capture_output=True)
-    if result.returncode and name in running_turns():
+    names = {container_name(lease), "garden-model-" + lease}
+    result = subprocess.run(["docker", "rm", "-f", *sorted(names)], timeout=8, capture_output=True)
+    if result.returncode and names.intersection(running_turns()):
         raise RuntimeError("Could not stop the previous turn")
 
 

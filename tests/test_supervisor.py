@@ -119,3 +119,11 @@ class SupervisorTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.worker.recover()
         self.assertFalse(self.worker.db.exists())
+
+    def test_orphaned_inference_is_stopped_even_after_the_checkout_exited(self):
+        with journal(self.worker.db) as tx:
+            lease = tx.claim(self.worker.repo.head(), ["codex"])["lease"]
+        self.running.return_value = {"garden-model-" + lease, "garden-model-unrelated"}
+        with patch("garden.sandbox.stop") as stop:
+            self.worker.recover()
+        stop.assert_called_once_with(lease)

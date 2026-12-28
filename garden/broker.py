@@ -86,10 +86,13 @@ class Broker(socketserver.UnixStreamServer):
         tmp.write_text(json.dumps(available))
         tmp.replace(self.readiness)
 
-    def verify_request(self, connection, address):
+    def cleanup(self):
         if self.marker.exists():
             sandbox.stop(self.marker.read_text())
             self.marker.unlink()
+
+    def verify_request(self, connection, address):
+        self.cleanup()
         return True
 
 
@@ -100,4 +103,5 @@ if __name__ == "__main__":
     with (root / "broker.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with Broker(root / "broker" / "build.sock", providers, root / "active") as server:
+            server.cleanup()
             server.serve_forever()
