@@ -83,6 +83,8 @@ class SignIn {
           `<i class="spinner"></i>${status}`}</span>
           <button type="button" data-back>${state === "error" || this.logout ? "Close" : "Cancel"}</button></div>
       </div></div>`;
+    // The full challenge is taller than the initial progress row.
+    if (state === "waiting") this.target.scrollIntoView({block:"nearest"});
     this.target.querySelectorAll("[data-back]").forEach(b => b.onclick = () => this.close());
     const copy = this.target.querySelector("[data-copy]");
     if (copy) copy.onclick = async () => {

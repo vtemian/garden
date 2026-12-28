@@ -43,3 +43,15 @@ test("manual responses stay in a private POST body and never enter a URL", async
   assert.equal(request.opts.cache,"no-store");
   assert.equal(JSON.parse(request.opts.body).code, "mock-response");
 });
+
+test("bring the expanded challenge into view once without disturbing later input",()=>{
+  const c = setup({hardware:()=>"",toolName:p=>p});
+  const calls = [];
+  const target = {querySelectorAll:()=>[],querySelector:()=>null,scrollIntoView:o=>calls.push(o.block)};
+  const flow = new c.Client(target,{name:"Example",id:"one"},"claude","login",()=>{});
+  const result = {url:"https://claude.ai/oauth/authorize?request_id=example123"};
+  flow.show("starting");
+  flow.show("waiting",result);
+  flow.show("waiting",result);
+  assert.deepEqual(calls,["nearest"]);
+});

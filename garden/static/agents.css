@@ -7,6 +7,7 @@
 #newGoal #defineGoal:disabled {background:#e7ece9; color:#63766d; border-color:transparent; opacity:1; cursor:default}
 .agent-menu {width:min(380px,100%); margin:-13px 0 0 20px; position:relative; border:1px solid #d7e0db;
   padding:0 8px 8px; border-radius:15px; background:white; box-shadow:0 10px 32px #10271b18,0 2px 6px #10271b08}
+.agent-menu, #workerAgents {scroll-margin-block:22px}
 .agent-menu:has(.agent-challenge) {width:min(420px,100%); padding:0}
 .agent-heading {height:47px; font-size:14px; font-weight:600; padding:0 12px; border-bottom:1px solid #e5eae6}
 .agent-worker {font:500 13px/18px Inter,system-ui,sans-serif; margin-left:auto; color:var(--slate)}
@@ -43,7 +44,8 @@ button.agent-row {margin:0; width:100%; min-height:62px; font-size:15px; text-al
   margin:0; font:inherit; border-left:6px solid #cfedb6; border-radius:0}
 @media (max-width:540px) {
   .agent-menu {margin-left:0}
-  .agent-body {padding:12px}
+  .agent-body {padding:12px; grid-template-columns:minmax(0,1fr)}
+  .agent-code {padding:10px; flex-wrap:wrap}
   .agent-challenge .agent-heading {gap:6px; padding:0 8px}
   #create {padding:12px}
   #newGoal #defineGoal,#provider {padding:8px}
