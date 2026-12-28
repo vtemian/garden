@@ -43,7 +43,7 @@ class LoginTest(unittest.TestCase):
                 session.confirm.side_effect = lambda install: confirmed and install() is None
                 self.assertEqual(cli_login.run(session, config), confirmed)
                 self.assertEqual((path / "fixture").exists(), confirmed)
-                self.assertFalse(list(path.parent.glob("login-*")))
+                self.assertFalse(list(path.parent.glob(".signin-*")))
             probe.side_effect = [True]
             invoke.reset_mock()
             self.assertTrue(cli_login.run(session, config))
@@ -53,6 +53,22 @@ class LoginTest(unittest.TestCase):
             invoke.side_effect = None
             self.assertFalse(cli_login.run(session, config))
             invoke.assert_called_once_with(session, config)
+
+    @patch("garden.cli_login.subprocess.run")
+    def test_restart_reaps_only_marked_login_and_restores_interrupted_rename(self, run):
+        run.return_value.returncode = 0
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            scratch = root / ".signin-codex"
+            (scratch / "old").mkdir(parents=True)
+            (scratch / "old" / "before").touch()
+            (scratch / "codex").mkdir()
+            container = "garden-signin-" + "c"*24
+            (scratch / "container").write_text(container)
+            cli_login.recover(root / "codex")
+            self.assertTrue((root / "codex" / "before").is_file())
+            self.assertFalse(scratch.exists())
+            self.assertEqual(run.call_args.args[0], ["docker","rm","-f",container])
 
     @patch("garden.model.subprocess.run", return_value=Mock(returncode=125))
     def test_infrastructure_failure_is_not_a_signed_out_profile(self, run):

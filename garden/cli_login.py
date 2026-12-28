@@ -3,8 +3,9 @@
 import os
 import re
 import select
+import shutil
 import subprocess
-import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from garden import egress, model
@@ -66,6 +67,7 @@ def invoke(session, config):
     provider = session.provider
     command = COMMANDS[provider, session.operation]
     name = "garden-signin-" + os.urandom(12).hex()
+    (session.scratch / "container").write_text(name)
     with egress.outbound(provider) as routes:
         argv = [*model.container(provider, config), "-i", "--name", name, *routes,
                 "-v", f"{Path(__file__).parent.resolve()}:/app/garden:ro", "-e", "PYTHONPATH=/app",
@@ -81,36 +83,57 @@ def invoke(session, config):
                     subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=8)
 
 
+def recover(profile):
+    """Run under the instance lock before accepting new requests or starting probes."""
+    scratch = profile.with_name(".signin-" + profile.name)
+    if not scratch.exists():
+        return
+    marker = scratch / "container"
+    if marker.exists():
+        name = marker.read_text()
+        if not re.fullmatch("garden-signin-[0-9a-f]{24}", name):
+            raise ValueError("Unexpected sign-in marker")
+        result = subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=8)
+        if result.returncode and b"No such container" not in result.stderr:
+            raise RuntimeError("Could not stop previous login")
+    if not profile.exists() and (scratch / "old").is_dir():
+        (scratch / "old").rename(profile)
+    shutil.rmtree(scratch)
+
+
+@contextmanager
+def workspace(session, config, profile):
+    with model.locked(session.provider, config):
+        scratch = profile.with_name(".signin-" + profile.name)
+        scratch.mkdir(mode=0o700)
+        session.scratch = scratch
+        try:
+            yield scratch
+        finally:
+            recover(profile)
+    profile.with_suffix(".lock").touch()
+
+
 def run(session, config):
     provider = session.provider
     profile = model.profile_path(provider, config)
-    with model.locked(provider, config):
-        try:
-            active = model.probe(provider, config)
-            if not session.live():
-                return False
-            if session.operation == "logout":
-                return not active or (invoke(session, config) and not model.probe(provider, config))
-            if active:
-                return True
-            # A cancelled or abandoned callback must never sign in the actual worker.
-            with tempfile.TemporaryDirectory(dir=profile.parent, prefix="login-") as directory:
-                pending = Path(directory) / provider
-                pending.mkdir(mode=0o700)
-                staged = dict(config, profile=str(pending))
-                if not invoke(session, staged) or not model.probe(provider, staged):
-                    return False
+    with workspace(session, config, profile) as directory:
+        active = model.probe(provider, config)
+        if not session.live():
+            return False
+        if session.operation == "logout":
+            return not active or (invoke(session, config) and not model.probe(provider, config))
+        if active:
+            return True
+        # A cancelled or abandoned callback must never sign in the actual worker.
+        pending = directory / provider
+        pending.mkdir(mode=0o700)
+        staged = dict(config, profile=str(pending))
+        if not invoke(session, staged) or not model.probe(provider, staged):
+            return False
 
-                def install():
-                    old = Path(directory) / "old"
-                    profile.rename(old)
-                    try:
-                        pending.rename(profile)
-                    except OSError:
-                        old.rename(profile)
-                        raise
+        def install():
+            profile.rename(directory / "old")
+            pending.rename(profile)
 
-                return session.confirm(install)
-        finally:
-            # Wake the broker even if the CLI replaced a file in place.
-            profile.with_suffix(".lock").touch()
+        return session.confirm(install)

@@ -6,6 +6,7 @@ import socketserver
 import subprocess
 import threading
 import time
+from collections import deque
 
 from garden import cli_login
 
@@ -49,7 +50,7 @@ class Session:
         ok = False
         try:
             ok = cli_login.run(self, config)
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             pass  # Never include CLI output or submitted codes in errors.
         finally:
             with self.condition:
@@ -109,6 +110,11 @@ class Signins(socketserver.UnixStreamServer):
         self.root = root
         self.session = None
         self.owner = None
+        self.started = deque(maxlen=256)
+        for provider, config in providers.items():
+            profile = root / "profiles" / provider
+            if provider in ("claude", "codex") and config.get("profile") == str(profile):
+                cli_login.recover(profile)
         path = root / "signin.sock"
         if path.is_socket():
             path.unlink()
@@ -130,8 +136,11 @@ class Signins(socketserver.UnixStreamServer):
             return session.command(action, code)
         if action not in ("login", "logout"):
             raise ValueError("Unknown attempt")
+        if token in self.started:
+            raise ValueError("Superseded attempt")
         if session and not session.done:
             return dict(state="busy")
+        self.started.append(token)
         self.owner = worker
         self.session = Session(provider, action, token)
         threading.Thread(target=self.session.run, args=(self.providers[provider],), daemon=True).start()

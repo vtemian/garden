@@ -66,6 +66,11 @@ class SessionTest(unittest.TestCase):
                         server.dispatch("poll", **(args | other))
                 self.assertEqual(server.dispatch("cancel", **args), dict(state="cancelled"))
                 self.assertFalse(server.session.live())
+                server.session.done = True
+                server.dispatch("login", **(args | dict(token="3"*32)))
+                server.session.done = True
+                with self.assertRaises(ValueError):
+                    server.dispatch("login", **args)
                 (root/"signin.worker").write_text("e"*24)
                 with self.assertRaises(ValueError):
                     server.dispatch("poll", **(args | dict(worker="e"*24)))

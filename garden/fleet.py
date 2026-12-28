@@ -121,7 +121,7 @@ class Fleet:
     def signing_out(self, worker, tool):
         # Fence stale heartbeats before releasing the dispatch transaction.
         self.db.execute("INSERT OR REPLACE INTO signing_out VALUES(?,?,?)",
-                        (worker, tool, self.tx.clock() + 90))
+                        (worker, tool, self.tx.clock() + 300))
 
     def heartbeat(self, worker, sample=None, ready=None):
         if ready is None:
