@@ -6,7 +6,8 @@ function routePosition(t) {
 
 function routeMap(t, events) {
   const position = routePosition(t);
-  const recent = events.slice(events.findLastIndex(e => ["start","retry"].includes(e.kind)));
+  const boundary = events.findLastIndex(e => ["start","define","confirm","retry"].includes(e.kind));
+  const recent = events.slice(Math.max(0, boundary));
   function zone(operation) {
     const run = recent.findLast(e => e.kind === "claimed" && e.data.operation === operation);
     if (!run) return "";

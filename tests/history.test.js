@@ -78,6 +78,21 @@ test("the goal diagram waits for independent checks and cannot show approval as 
   assert.equal(context.routePosition({stage:"landed"}),5);
 });
 
+test("the confirmed goal shows its build and verification zones until retry", () => {
+  const c = {phase, fleet:{workers:[]}, icon:()=>"", when:()=>"", title:()=>"",
+    labels:{review:"Review"}, toolName:()=>"Codex", escape:s=>s, closed:new Set()};
+  require("node:vm").runInNewContext(require("node:fs").readFileSync("garden/static/goal.js","utf8"), c);
+  const t = {stage:"review", profile:"zipci"};
+  const claim = (operation, worker_name) => ({kind:"claimed", data:{operation, worker_name}});
+  const log = [{kind:"define"}, claim("build","DraftOnly"), {kind:"confirm"},
+    claim("build","Builder"), claim("verify","Verifier"), {kind:"verified"}];
+  const map = c.routeMap(t, log);
+  assert.match(map, /Builder/);
+  assert.match(map, /Verifier/);
+  assert.doesNotMatch(map, /DraftOnly/);
+  assert.doesNotMatch(c.routeMap(t, [...log, {kind:"retry"}]), /Builder|Verifier/);
+});
+
 test("only a ready draft offers confirmation and exposes its human criterion", () => {
   const c = {labels:{}, crypto, icon:()=>"", title:t=>t.goal.intent, escape:v=>String(v).replaceAll("<","&lt;"),
     toolName:()=>"Codex", closed:new Set()};
