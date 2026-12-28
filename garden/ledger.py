@@ -97,7 +97,7 @@ class Journal:
             raise Conflict("Task changed. Review the latest evidence.")
         if not isinstance(text, str) or len(text) > 400:
             raise ValueError("Invalid response")
-        if action == "cancel" and stage in {"queued", "working", "repair", "review", "waiting"}:
+        if action == "cancel" and stage in {"queued", "working", "repair", "review", "waiting", "checking"}:
             return dict(stage="cancelled", reason=text or "Cancelled by operator")
         if action == "retry" and stage in {"failed", "rejected", "cancelled", "stale"}:
             return dict(stage="queued", attempts=0, repairs=0, infra=0, run=state["run"] + 1,
