@@ -3,8 +3,8 @@ const escape = text => String(text ?? "").replace(/[&<>"']/g, char =>
   ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[char]);
 const short = sha => sha?.slice(0, 8) || "—";
 const when = t => new Date(t * 1000).toLocaleTimeString([], {hour12: false});
-const title = t => `${t.goal.unit} per item + ${t.goal.fee} fee`;
-const labels = {working: "Building", repair: "Repair", waiting: "Question", review: "Review",
+const title = t => t.goal.intent ? escape(t.goal.intent) : `${t.goal.unit} per item + ${t.goal.fee} fee`;
+const labels = {definition:"Confirm goal", clarify:"Question", working: "Building", repair: "Repair", waiting: "Question", review: "Review",
   queued: "Queued", checking: "Verifying", landed: "Landed", landing: "Landing", stale: "Outdated",
   failed: "Failed", rejected: "Rejected", cancelled: "Cancelled"};
 const commands = {approve: "Approve & land", reject: "Reject", retry: "Retry", answer: "Answer", cancel: "Cancel"};
@@ -24,14 +24,15 @@ async function send(form, body) {
     const result = await response.json();
     if (response.status === 503) throw Error(result.error);
     if (!response.ok) {
-      dialog.close();
+      dialog?.close();
       throw Error(result.error);
     }
-    dialog.close();
+    dialog?.close();
     form.reset();
     location.hash = result.task;
+    refresh();
   } catch (error) {
-    if (dialog.open) {
+    if (dialog?.open) {
       const alert = dialog.querySelector("[role=alert]");
       alert.textContent = "No confirmation received. Submit again to retry the same request.";
       return;
@@ -48,21 +49,7 @@ function openForm(id) {
   $(id).showModal();
 }
 document.querySelectorAll(".close").forEach(button => button.onclick = () => button.closest("dialog").close());
-$("#new").onclick = () => {
-  $("#after").innerHTML = '<option value="">No dependency</option>' + data.tasks.map(t =>
-    `<option value="${t.id}">${short(t.id)} · ${title(t)} · ${labels[t.stage]}</option>`).join("");
-  $("#provider").innerHTML = ["codex", "claude"].map(p => {
-    const enabled = data.worker.providers.includes(p);
-    return `<option value="${p}" ${enabled ? "" : "disabled"}>${p === "codex" ? "Codex" : "Claude Code"}${enabled ? "" : " · offline"}</option>`;
-  }).join("");
-  openForm("#create");
-};
-$("#create form").onsubmit = event => {
-  event.preventDefault();
-  const form = event.target, v = new FormData(form);
-  send(form, {action: "start", unit: +v.get("unit"), fee: +v.get("fee"), after: v.get("after") || null,
-    note: v.get("note"), provider: v.get("provider")});
-};
+$("#new").onclick = () => { location.hash = "new"; };
 $("#decision form").onsubmit = event => {
   event.preventDefault();
   send(event.target, {...decision, text: event.target.elements.text.value});
@@ -79,8 +66,8 @@ $("#work").onclick = event => {
   const t = current;
   decision = {action, version: t.version, task: t.id, proof: t.proof?.id};
   $("#decision-title").textContent = commands[action] + " this goal?";
-  $("#context").textContent = action === "approve" ? `Fast-forward main to verified commit ${t.candidate}.` :
-    action === "answer" ? t.question : title(t);
+  $("#context").textContent = action === "approve" ? `${t.goal.gates?.find(g => g.kind === "human")?.evidence || ""} Fast-forward main to verified commit ${t.candidate}.` :
+    action === "answer" ? t.question : t.goal.intent || title(t);
   $("#response").hidden = ["approve", "retry"].includes(action);
   $("#response textarea").required = action === "answer";
   $("#response textarea").value = "";
@@ -138,14 +125,28 @@ function render() {
   $("#new").disabled = !data.online || !data.worker.providers.length;
   $("#build").textContent = "Private staging · " + short(data.revision);
   const compute = location.hash === "#compute";
-  const all = !current && !compute;
+  const creating = location.hash === "#new";
+  const all = !creating && !current && !compute;
+  $("#newGoal").hidden = !creating;
+  $("#new").classList.toggle("active", creating);
   $("#all").classList.toggle("active", all);
   $("#timeline").hidden = !all;
-  $("header").hidden = $("#work").hidden = all;
+  $("header").hidden = all;
+  $("#work").hidden = all || creating;
   $("#computeLink").classList.toggle("active", compute);
+  if (creating) {
+    if (lastRender !== "new") {
+      $("#crumb").innerHTML = `<a href="#all" aria-label="All goals">${icon("left")}</a> <b>New goal</b>`;
+      $("#branch").textContent = "Parcel / main";
+      sidebar(data.tasks);
+      newGoal();
+      lastRender = "new";
+    }
+    return;
+  }
   if (!all) {
     $("#crumb").innerHTML = compute ? "All projects" :
-      `<a href="#all" aria-label="All goals">${icon("left")}</a> ${escape(current.project)} / <b>${title(current)}</b>`;
+      `<a href="#all" aria-label="All goals">${icon("left")}</a> ${escape(current.project)} / <b>${current.goal.draft ? "Define goal" : title(current)}</b>`;
     $("#branch").textContent = compute ? $("#zones").textContent :
       duration((closed.has(current.stage) ? current.updated : data.now) - current.created);
   }
@@ -163,11 +164,12 @@ function render() {
     }
     return;
   }
-  const key = current?.id + "/" + current?.version + "/" + overview.cursor;
+  const key = current.id + "/" + current.version;
   if (key === lastRender) return;
   lastRender = key;
   sidebar(data.tasks, current?.id);
-  $("#work").innerHTML = detail(current, data.events);
+  $("#work").innerHTML = current.goal.draft ? definitionView(current) : detail(current, data.events);
+  if (current.goal.draft) bindDefinition(current);
 }
 $("#new").disabled = true;
 initNavigation();

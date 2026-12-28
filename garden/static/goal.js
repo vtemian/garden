@@ -46,7 +46,7 @@ function goalView(t, events, parent, actions, log, execution) {
   const detail = {
     Activity: `${execution}${graph(t)}<ul>${log}</ul>`,
     Logs: `<pre>${escape(logs || "No output yet.")}</pre>`,
-    Checks: evidence(t),
+    Checks: evidence(t) + (t.goal.gates ? gates(t.goal.gates) : ""),
     Changes: !t.diff ? "<p>Waiting for a committed change.</p>" :
       `<details open><summary>price.py</summary><pre class="diff">${diff.map(line =>
         `<span class="${line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : ""}">${escape(line)}</span>`).join("")}</pre></details>`

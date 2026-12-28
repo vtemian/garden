@@ -5,7 +5,7 @@ function partition(view, start, end, tool) {
   const needs = [], queue = [], finished = [];
   for (const t of view.tasks.slice().reverse()) {
     if (!match(t)) continue;
-    if (["waiting","review","failed","stale"].includes(t.stage)) needs.push(t);
+    if (["waiting","clarify","definition","review","failed","stale"].includes(t.stage)) needs.push(t);
     else if (!closed.has(t.stage) && t.stage !== "working") queue.push(t);
     else if (closed.has(t.stage) && t.updated >= start) finished.push(t);
   }
@@ -16,7 +16,7 @@ function partition(view, start, end, tool) {
 
 function decisions(list) {
   return list.map(t => {
-    const question = t.stage === "waiting";
+    const question = ["waiting","clarify"].includes(t.stage);
     const hint = question ? t.question : t.stage === "review" ? "Checks passed" : labels[t.stage];
     return `<a class="attention" href="#${t.id}">${icon(question ? "question" : "eye")}
       <span>${escape(t.project)}</span><strong>${title(t)}</strong><span>${escape(hint)}</span>

@@ -13,6 +13,8 @@
   <script defer src="/timeline.js"></script>
   <link rel="stylesheet" href="/goal.css">
   <script defer src="/goal.js"></script>
+  <link rel="stylesheet" href="/definition.css">
+  <script defer src="/definition.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -37,6 +39,15 @@
   <main>
     <div id="timeline" hidden></div>
     <header><span id="crumb">Project &nbsp; / &nbsp; <b>Parcel</b></span><code id="branch"></code></header>
+    <div id="newGoal" hidden>
+      <h2>What should change?</h2>
+      <form id="create">
+        <textarea id="intent" rows="2" required maxlength="400" aria-label="Goal"
+          placeholder="Parcel demo · e.g. Charge 7 per item plus a flat fee of 3."></textarea>
+        <div class="row"><select id="provider" aria-label="Agent"></select>
+          <button class="primary">Define goal →</button></div>
+      </form>
+    </div>
     <div id="work"></div>
   </main>
   <dialog id="worker" aria-label="Worker details">
@@ -55,22 +66,6 @@
       <label>Worker name<input id="workerName" required pattern="[a-zA-Z0-9_\-]{1,32}" maxlength="32"></label>
       <div role="alert" class="fail"></div>
       <div class="actions"><button type="button" class="close cancel">Cancel</button><button class="primary" id="register" disabled>Connect worker</button></div>
-    </form>
-  </dialog>
-  <dialog id="create">
-    <form>
-      <div class="row"><small>Parcel &nbsp; / &nbsp; New goal</small><button type="button" class="close" aria-label="Close">×</button></div>
-      <h2>Update parcel pricing</h2>
-      <p>Change <code>total(n)</code> in <code>price.py</code> on the sample repository. The fee applies once, even for zero items.</p>
-      <div class="fields">
-        <label>Unit price<input name="unit" type="number" min="0" max="999" required value="5"></label>
-        <label>Flat fee<input name="fee" type="number" min="0" max="999" required value="2"></label>
-      </div>
-      <label>Worker<select name="provider" id="provider"></select></label>
-      <label>Start after<select name="after" id="after"></select></label>
-      <label>First attempt guidance · optional<textarea name="note" maxlength="400" placeholder="For example, put the fee first"></textarea></label>
-      <div role="alert" class="fail"></div>
-      <button class="primary">Start goal →</button>
     </form>
   </dialog>
   <dialog id="decision">

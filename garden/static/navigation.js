@@ -41,7 +41,7 @@ const closed = new Set(["landed","cancelled","failed","stale","rejected"]);
 
 function indicator(t) {
   const label = labels[phase(t)];
-  const shape = {waiting:"question", landed:"branch", cancelled:"ban", stale:"retry",
+  const shape = {definition:"eye", clarify:"question", waiting:"question", landed:"branch", cancelled:"ban", stale:"retry",
     rejected:"cross", failed:"cross", queued:"clock", repair:"retry", checking:"shield"}[t.stage];
   const mark = shape ? icon(shape, 16) : t.stage === "review" ? label : '<span class="spinner"></span>';
   return `<span class="indicator is-${t.stage}" title="${label}" aria-label="${label}">${mark}</span>`;

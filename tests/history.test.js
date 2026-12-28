@@ -77,3 +77,16 @@ test("the goal diagram waits for independent checks and cannot show approval as 
   assert.equal(context.routePosition({stage:"landing"}),4);
   assert.equal(context.routePosition({stage:"landed"}),5);
 });
+
+test("only a ready draft offers confirmation and exposes its human criterion", () => {
+  const c = {labels:{}, crypto, icon:()=>"", title:t=>t.goal.intent, escape:v=>String(v).replaceAll("<","&lt;"),
+    toolName:()=>"Codex", closed:new Set()};
+  require("node:vm").runInNewContext(require("node:fs").readFileSync("garden/static/definition.js","utf8"), c);
+  const draft = {goal:{intent:"test"}, stage:"clarify", question:"<input>", choices:["zero"],
+    definition:{gates:[{kind:"human",check:"Review",evidence:"Read diff"}]}};
+  assert.doesNotMatch(c.definitionView(draft), /Confirm goal|<input>/);
+  draft.stage = "definition";
+  const review = c.definitionView(draft);
+  assert.match(review, /Confirm goal/);
+  assert.match(review, /Read diff/);
+});
