@@ -109,7 +109,7 @@ def validate(payload, evidence, profile_id):
         raise ValueError("Malformed ZipCI evidence") from error
 
 
-def run(config, payload):
+def run(config, payload, heartbeat=lambda: None):
     """Run one uncached gate. Infrastructure errors never produce a candidate verdict."""
     scratch = Path(config["scratch"]).resolve()
     profile, profile_id = config["profile"], config["profile_id"]
@@ -119,6 +119,7 @@ def run(config, payload):
     deadline = time.monotonic() + 30
 
     def guard():
+        heartbeat()
         if shutil.disk_usage(scratch).free < config["min_free_bytes"]:
             raise RuntimeError("ZipCI storage reserve reached")
 
