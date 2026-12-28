@@ -2,6 +2,12 @@
 
 One private operator, one control plane, one disposable Git repository. The sample project is Parcel. A goal sets an integer unit price and a flat fee. One task implements it, optionally after a predecessor lands. The web client holds no execution state.
 
+## Goals and decisions
+
+The console starts with a sentence. Each clarification turn gets the request and previous exchanges, runs in a fresh sandbox and can only propose a question or a definition. A complete request can go straight to review of the definition. The model suggests the outcome and a human criterion. The host checks both amounts against operator input and fixes the executable gates to the project's supported checks. The model can misunderstand the request. Read the actual formula and the review criterion before confirming.
+
+The journal keeps up to twelve refinements per draft. A confirmation names the exact event version. The confirmed objective, prices, checks, human criterion and version become part of the proof inputs. The builder receives the review context on each attempt. A separate human decision on the verified diff authorizes landing. The trusted operator API also supports `start` with explicit prices, optional guidance and a predecessor ID for already-defined work. It skips brainstorming and still requires independent checks and approval.
+
 ## Trust and data flow
 
 1. The operator uses an owner-only Unix socket. A request ID identifies each command. The event journal records the task, dependency, decisions, attempts, proposals, diffs, log lines, evidence and delivery. A writer transaction serializes transitions. Replaying a request returns the prior result. Reusing the ID with a different body fails.
@@ -18,6 +24,8 @@ One logical compute pool holds registered workers. Zones are names assigned duri
 The daemon samples CPU, RAM, filesystem usage and 1/5/15-minute load every five seconds. The host decides when a heartbeat arrived. Only the newest sample is retained. A signed-in worker must separately renew each assignment. A random assignment ID, worker identity, task stage, deadline and role fence every write. After 30 seconds without renewal, Garden can requeue the work. Execution may repeat. Only the current assignment can advance the task. Control restarts preserve live assignments. Cancellation prevents acceptance immediately and the next renewal stops execution.
 
 A checkpoint is the last persisted proposal, verdict, question or answer. A lost build restarts from the recorded inputs. A lost verification reuses the candidate. The disposable agent session itself is never copied. Candidates remain in the control-plane bare Git repository. Logs, proof artifacts and decisions remain in the remote journal.
+
+Managed environments are per-assignment checkouts with a private temporary home and a branch. A worker reports the checked-out base and branch before the environment appears. The host drops the entry on completion, cancellation or expiry. Parcel has no associated database or application services. A new assignment gets fresh storage.
 
 ## Boundaries for future adapters
 
