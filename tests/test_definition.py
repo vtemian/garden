@@ -56,6 +56,24 @@ class AdapterTest(unittest.TestCase):
 
 
 class MissingAmountsTest(unittest.TestCase):
+    def test_one_number_cannot_fill_both_fields(self):
+        goal = definition.draft("Charge 7 per parcel.")["goal"]
+        result = definition.proposal(goal, '{"unit":7,"fee":7}')
+        self.assertIn("flat fee", result["question"])
+
+    def test_repeated_price_question_after_answer_advances_only_to_review(self):
+        state = definition.draft("Charge 7 per parcel.")
+        initial = definition.proposal(state["goal"], '{"unit":7}')
+        revised = definition.decide(state | initial, "refine", "A flat fee of 3 once per order.")
+        model = dict(unit=7, fee=3, question="What is the flat fee for the Parcel?",
+                     choices=["recommended answer", "alternative answer"])
+        result = definition.proposal(revised["goal"], json.dumps(model))
+        self.assertEqual((result["stage"], result["choices"]), ("definition", []))
+        self.assertEqual(result["definition"]["fee"], 3)
+        model.update(question="Do you also need a human check for rounding?")
+        result = definition.proposal(revised["goal"], json.dumps(model))
+        self.assertEqual((result["stage"], result["choices"]), ("clarify", []))
+
     def test_inferred_free_shipping_and_template_placeholders_require_a_real_answer(self):
         state = definition.draft("Charge 7 per parcel.")
         model = '{"unit":7,"fee":0,"choices":["recommended answer","alternative answer"]}'
