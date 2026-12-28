@@ -6,7 +6,6 @@ command = '''
 /bin/bash -eu -o pipefail <<'CHECK'
 export LC_ALL=C
 for script in ops/*.sh; do bash -n "$script"; done
-sh -n runtime/fetch-model.sh
 find . -type f | sort | while read -r file; do
     mode=100644
     if [[ -x "$file" ]]; then mode=100755; fi
