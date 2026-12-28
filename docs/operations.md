@@ -40,28 +40,45 @@ Each daemon generates its own enrollment secret and independent runtime credenti
 
 ### ARM64 builder
 
-Build `runtime/Dockerfile` natively on the Linux build host. Run `sh runtime/fetch-model.sh` from the directory in which the pinned model should reside, using the absolute script path. Both inputs are checksum-pinned. The Codex CLI uses a local CPU-only Qwen3 model with networking disabled. API cost is zero for this configuration. Compute time still consumes host resources.
+Build `runtime/Dockerfile` on ARM64. It pins the native OpenAI Codex and Anthropic Claude Code executables. Both share the same image and one serialized build slot. Use the same `releases/<sha>` layout on the builder. Keep the public certificate in `runner/ca.pem` and a Python 3.12 Docker image ID in `runner/daemon.id`.
 
-Use an immutable release on the builder, in the same `releases/<sha>` layout. Save a local Python 3.12 image ID including `sha256:` in `runner/daemon.id` and the public certificate in `runner/ca.pem`. Install one provider per restricted broker. Example `runner/providers.json` follows.
+Run these commands from the checked release on the Linux builder, as the service user. The login command requires an interactive terminal. Replace `both` with `codex` or `claude` to connect a single account or renew it later.
 
-```json
-{"codex":{"image":"sha256:<agent image ID>","model":"<absolute model path>","description":"Offline Codex CLI"}}
+```sh
+runner="$(cd ../../runner && pwd)"
+docker build --network=none --iidfile "$runner/native.id" -f runtime/Dockerfile runtime
+bash ops/agent-login.sh "$runner" both
+bash ops/agent-login.sh "$runner" both status
 ```
 
-Use the agent image ID without its prefix in `runner/worker.json`.
+Complete [Codex device sign-in](https://learn.chatgpt.com/docs/auth) and [Claude Code subscription sign-in](https://code.claude.com/docs/en/authentication) in the official flows. These trusted login containers have normal outbound connectivity and mount only their own private profile. Keep codes, tokens and credentials out of chat and source control. Use one operator-owned account per provider authorized for this project. Check usage and billing settings before running a goal. Never reuse another project's profile. Exclude `runner/profiles` from backups and use fresh sign-in after restore.
+
+Use the full ID from `runner/native.id` for each entry of `runner/providers.json`. Omit a provider from both files if it should never run. Create both profile directories privately before installation, for example by running the status command above. Each profile is local to this builder and can be refreshed by its CLI.
+
+```json
+{
+  "codex":{"image":"sha256:<native ID>","profile":"<runner>/profiles/codex"},
+  "claude":{"image":"sha256:<native ID>","profile":"<runner>/profiles/claude"}
+}
+```
+
+Use the native ID without its prefix in `runner/worker.json`.
 
 ```json
 {
   "address":"<private overlay IPv4>", "port":9447,
-  "runtime":"<agent image ID>", "tools":["codex"],
+  "runtime":"<native ID>", "tools":["codex","claude"],
   "data":"/data", "ca":"/ca.pem",
   "brokers":["/sockets/build.sock"], "relay":"/sockets/api.sock"
 }
 ```
 
-Run `bash ops/install-builder.sh` in the checked release. The service runs one slot. Only the trusted broker can ask Docker to run the pinned image. The low-priority sandbox has three CPUs maximum, 6 GiB RAM, 256 PIDs, a 180-second inner timeout, read-only root and bounded temporary volumes. The worker daemon has a private identity directory, read-only code, a broker socket and a relay to one TLS destination. It has no network interface to other hosts. Use separate brokers, sockets and resource budgets to configure additional slots.
+Run `bash ops/install-builder.sh`. On a change of runtime ID or tools, first drain the old worker. Once idle, stop the old builder, revoke its identity and move its private identity directory aside on the same host. Install the new builder and pair it through Compute. The daemon has a private identity directory, read-only code, a broker socket and a relay to one TLS destination. It sees the availability of each approved CLI. Only the trusted broker has Docker access.
 
-To enable Claude Code, provision a separate pinned image and broker with provider `claude`, `image`, `description`, `agent_env` and `egress_network`. Supply only an authorized server-side model credential. Allow outbound access only to the required provider through an administrator-controlled network policy. Never inject infrastructure credentials, local login sessions or other project secrets. The Claude adapter limits a turn to $0.25. It stays offline until configured and paired.
+- The broker checks local CLI login status periodically and before each model call. An unavailable provider cannot claim new work. This check cannot prove remote entitlement or remaining quota. Inspect `/api/compute` for the registered `tools` and the authenticated `ready` subset. A worker can be online with neither model connected.
+- The Git checkout runs in a fresh container with no network or credentials, up to three CPUs, 6 GiB RAM, 256 PIDs, a 180-second timeout and bounded temporary volumes. The host allows a single model response per checkout. A separate model container gets only the relevant profile, request and instructions. It has one CPU, 1 GiB RAM, no checkout and fixed TLS routes to the provider. The CLI profile is trusted and writable for login refresh. Neither the worker daemon nor the model container mounts the control database.
+- Codex uses `codex exec` with its native default model. Claude Code uses `claude -p --model opus` with a $0.25 per-turn CLI budget. Both use fresh turns with task tools disabled. The journal supplies conversation and repair context. CLI cost estimates are distinct from subscription billing. Missing costs appear as a dash. There is no local inference fallback.
+- To test actual access after sign-in, use an authorized sample goal with each agent. Inspect the provider, logs, proposal and independent evidence. Reject the proposal to preserve the sample branch. Never run this as an implicit CI check.
 
 ### AMD64 KVM verifier
 
@@ -87,7 +104,7 @@ Use a reviewed clean commit. Keep installation credentials off the verifier. Run
 
 1. Resolve the intended ref to a full SHA. Verify the review, branch policy and actual GitHub ref. Prepare a Git bundle of the exact reviewed ref with `git bundle create - HEAD` from that commit. Use only a repository with history safe to share with the verifier.
 2. On the dedicated KVM verifier set `ZIPCI_BIN`, `ZIPCI_PROFILE`, `ZIPCI_SCRATCH` and `ZIPCI_FLOOR=16106127360`. Pipe the bundle to the reviewed `bash ops/zipci-release.sh "$sha"` as the restricted non-root account. It runs the Garden pipeline without caching, checks shell syntax and generates a full path, mode and SHA-256 manifest. Preserve its JSON stdout over authenticated transport as `receipts/<sha>.json` on the release host. A failing command, missing output or failed guest blocks installation.
-3. Extract the exact SHA into a new release directory on the control host. Run `python3 -B -m garden.release` there. Run `GARDEN_TEST_PROVIDERS=/absolute/path/to/offline/providers.json python3 -B -m unittest discover -s tests` on the Linux ARM64 build host. Check each JavaScript file with `node --check` and run `node --test tests/*.test.js`. The optional test uses real Docker and the offline model. Omitting that variable skips this test. Python and Node checks run outside the small Bash guest.
+3. Extract the exact SHA into a new release directory on the control host. Run `python3 -B -m garden.release` there. Run `GARDEN_TEST_IMAGE="$(cat ../../runner/native.id)" python3 -B -m unittest discover -s tests` on the Linux ARM64 build host. Check each JavaScript file with `node --check` and run `node --test tests/*.test.js`. The optional test uses real Docker and a fixture in place of the model response. Omitting that variable skips this test. Python and Node checks run outside the small Bash guest.
 4. After merge, repeat verification for the actual integration SHA if it changed. Run `bash ops/install-stage.sh` from that immutable release. It verifies the receipt, serializes installation, starts the scheduler and web service, probes TLS and compares both live revisions. Repeating a healthy installation is a no-op. A previously installed, superseded revision is refused. Deploy a reviewed revert as a new release if rollback is required.
 5. Update drained workers, resume them, check `/api/compute` and run an isolated smoke goal. Run `python3 -B -m garden.adapters OWNER/REPO main "$sha" /absolute/path/to/state/garden.sock` against the public repository. A healthy control process alone does not establish worker readiness.
 
