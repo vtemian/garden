@@ -113,8 +113,8 @@ def prompt_for(job):
     prompt = (f"Return Python expression for price of n items at {goal['unit']} plus "
               f"{goal['fee']} shipping. Expression only, no tools.")
     if job.get("feedback"):
-        return f"Fix previous answer. {job['feedback']}\n{prompt}"
-    if goal["note"]:
+        prompt = f"Fix previous answer. {job['feedback']}\n{prompt}"
+    elif goal["note"]:
         prompt += f"\nOperator guidance: {goal['note']}"
     if job.get("answer"):
         prompt += f"\nClarification: {job['answer']}"
@@ -126,17 +126,24 @@ def work(job):
     repo.checkout(job["snapshot"], job["base"])
     emit(log="Checked out main · isolated branch proposal")
     output, usage = PROVIDERS[job["provider"]](prompt_for(job), repo.path)
-    emit(usage=usage)
     if usage["outcome"] != "ok":
+        emit(usage=usage)
         return
     answer = output.strip()
     if answer.startswith("QUESTION:"):
+        emit(usage=usage)
         emit(question=answer[9:].strip())
         return
     if answer.startswith("```") and answer.endswith("```"):
         answer = re.sub(r"^```(?:python)?", "", answer[:-3]).strip()
     expression = answer.removeprefix("return ").strip()
-    emit(proposal=repo.propose(expression, job["base"], job["stamp"]))
+    try:
+        proposal = repo.propose(expression, job["base"], job["stamp"])
+    except ValueError:
+        emit(usage=usage | {"outcome": "invalid"})
+        return
+    emit(usage=usage)
+    emit(proposal=proposal)
 
 
 if __name__ == "__main__":

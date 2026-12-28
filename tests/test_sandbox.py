@@ -1,0 +1,52 @@
+import json
+import subprocess
+import unittest
+
+from garden.sandbox import decode, launch, stream
+
+USAGE = dict(usage=dict(session="agent", outcome="ok", cost=0, tokens=300))
+
+
+class SandboxTest(unittest.TestCase):
+    def decode(self, *events):
+        self.logs = []
+        return decode((json.dumps(e).encode() for e in events), self.logs.append)
+
+    def test_log_redaction_preserves_question(self):
+        usage, event = self.decode({"log": "TOKEN=secret\nBearer hidden"}, USAGE,
+                                   {"question": "Which price?"})
+        self.assertEqual(self.logs, ["[redacted]"])
+        self.assertEqual(event["question"], "Which price?")
+        self.assertEqual(usage["tokens"], 300)
+
+    def test_reject_host_events_duplicates_missing_usage_and_oversize(self):
+        for event in ({"done": True}, {"pass": True}, {"stage": "landed"}, {"log": "x"*5000},
+                      {"usage": {}}, {"log": "hi", "actor": "host"}, {"question": []}):
+            with self.assertRaises(ValueError):
+                self.decode(event, USAGE, {"proposal": {}})
+        with self.assertRaises(ValueError):
+            self.decode(USAGE, USAGE, {"proposal": {}})
+        with self.assertRaises(ValueError):
+            self.decode({"proposal": {}})
+
+    def test_exit_failure_cannot_leave_a_valid_proposal(self):
+        with subprocess.Popen(["sh", "-c", "echo partial && exit 1"], stdout=subprocess.PIPE) as proc:
+            with self.assertRaises(RuntimeError):
+                list(stream(proc, lambda: None))
+
+    def test_only_host_pinned_offline_image_and_read_only_mounts(self):
+        config = dict(image="sha256:" + "1"*64, model="/model")
+        argv = launch("codex", "lease", config)
+        self.assertIn("--network=none", argv)
+        self.assertIn("--cap-drop=ALL", argv)
+        self.assertNotIn("--env-file", argv)
+        for i, flag in enumerate(argv):
+            if flag == "-v":
+                self.assertTrue(argv[i+1].endswith(":ro"))
+        with self.assertRaises(ValueError):
+            launch("codex", "lease", dict(image="latest"))
+
+    def test_explicit_malformed_turn_is_distinct_from_interruption(self):
+        usage, event = self.decode({"usage": {"outcome": "invalid", "session": "", "cost": 0}})
+        self.assertEqual(usage["outcome"], "invalid")
+        self.assertIsNone(event)

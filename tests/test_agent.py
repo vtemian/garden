@@ -24,8 +24,9 @@ class AdapterTest(unittest.TestCase):
             self.parse(total_cost_usd="NaN")
 
     def test_repair_uses_independent_evidence_and_contract(self):
-        job = dict(goal=dict(unit=5, fee=8, note="draft"), feedback="actual fee 2")
+        job = dict(goal=dict(unit=5, fee=8, note="draft"), feedback="actual fee 2", answer="use cents")
         prompt = prompt_for(job)
         self.assertIn("actual fee 2", prompt)
         self.assertIn("8 shipping", prompt)
+        self.assertIn("use cents", prompt)
         self.assertNotIn("draft", prompt)
