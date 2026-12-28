@@ -68,3 +68,12 @@ test("timeline clips old runs and partitions the past without counting a future 
   assert.equal(past.tracks[0].end,undefined);
   assert.equal(context.partition(replay(events,4),1,4,"").queue.length,1);
 });
+
+test("the goal diagram waits for independent checks and cannot show approval as delivery", () => {
+  const context = {phase};
+  require("node:vm").runInNewContext(require("node:fs").readFileSync("garden/static/goal.js","utf8"), context);
+  assert.equal(context.routePosition({stage:"working",operation:"verify"}),2);
+  assert.equal(context.routePosition({stage:"review"}),3);
+  assert.equal(context.routePosition({stage:"landing"}),4);
+  assert.equal(context.routePosition({stage:"landed"}),5);
+});

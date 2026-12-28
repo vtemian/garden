@@ -11,6 +11,8 @@
   <script defer src="/compute.js"></script>
   <link rel="stylesheet" href="/timeline.css">
   <script defer src="/timeline.js"></script>
+  <link rel="stylesheet" href="/goal.css">
+  <script defer src="/goal.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -34,7 +36,7 @@
   </aside>
   <main>
     <div id="timeline" hidden></div>
-    <header><span>Project &nbsp; / &nbsp; <b>Parcel</b></span><code id="branch"></code></header>
+    <header><span id="crumb">Project &nbsp; / &nbsp; <b>Parcel</b></span><code id="branch"></code></header>
     <div id="work"></div>
   </main>
   <dialog id="worker" aria-label="Worker details">

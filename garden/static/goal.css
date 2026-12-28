@@ -1,0 +1,30 @@
+#crumb {display:flex; align-items:center; gap:15px; flex-wrap:wrap}
+#crumb a {text-decoration:none}
+#crumb b {font-weight:600; font-size:21px; letter-spacing:-.03em}
+.diagram {background:radial-gradient(circle,#d8e3dd .9px,transparent 1px) 0 0/22px 22px #f9fbfa; padding:118px 0 34px; text-align:center; font-weight:500; border-bottom:1px solid var(--line); overflow:auto}
+.route {position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(5,1fr); min-width:540px; margin-bottom:34px}
+.route button,.reviewBody [data-tab] {background:none; border:none; margin:0; padding:0}
+.stop {display:flex; align-items:center; flex-direction:column; gap:6px; font-size:16px; color:var(--slate); position:relative}
+.stop:not(:last-child)::after {content:""; position:absolute; top:29px; left:50%; width:100%; border-top:4px dashed #a9bfb5; z-index:-1}
+.stop.done::after {border-top:7px solid #153b30; top:27px}
+.stop > span {width:60px; height:60px; display:grid; place-items:center; background:white; border:3px solid #ccd9d2; border-radius:50%; box-shadow:0 0 0 5px #f9fbfa; margin-bottom:12px}
+.stop.done > span {color:white; background:var(--green); border-color:var(--green)}
+.stop.here > span,.stop:hover > span {border-color:#153b30; box-shadow:0 0 0 8px #cdead9}
+.stop.running > span {background:var(--yellow); border-color:#153b30}
+.stop.halted > span {border-color:#963e32; color:#963e32}
+.stop small {min-height:21px; font:400 14px/21px Inter,system-ui,sans-serif}
+.stop small svg {width:19px; height:19px}
+.route button.loop {position:absolute; left:30%; bottom:100%; width:20%; height:74px; border:2px solid #537f6d; border-bottom:0; border-radius:36px 36px 0 0; padding-bottom:30px}
+.loop:before {content:""; position:absolute; left:-6px; bottom:10px; width:8px; height:8px; transform:rotate(45deg); border:solid #537f6d; border-width:0 2px 2px 0}
+.reviewBody {padding:0 4%; font-size:14px}
+.revision {min-height:75px; font-size:16px; font-weight:550; color:#153b30}
+.revision button {color:var(--green)}
+.tabs {border-bottom:1px solid var(--line); display:flex; gap:clamp(12px,2.4vw,32px); overflow:auto}
+.tabs button {height:44px; white-space:nowrap; font-weight:500}
+.tabs button[aria-pressed=true] {border-bottom:2px solid currentColor}
+.evidence {padding:14px 0; min-height:160px}
+.evidence ul {margin-top:22px}
+.evidence .diff {background:white; color:#153b30; margin:10px 0}
+.evidence .plus {background:#e7f5eb; color:#153b30}
+.evidence .minus {background:#fcedea; color:#153b30}
+.verdict {border-top:1px solid var(--line); padding:22px 0; background:white; position:sticky; bottom:0}

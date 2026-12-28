@@ -68,6 +68,12 @@ $("#decision form").onsubmit = event => {
   send(event.target, {...decision, text: event.target.elements.text.value});
 };
 $("#work").onclick = event => {
+  const tab = event.target.closest("[data-tab]")?.dataset.tab;
+  if (tab && current) {
+    activeTab = tab;
+    $("#work").innerHTML = detail(current, data.events);
+    return;
+  }
   const action = event.target.closest("button")?.dataset.action;
   if (!action) return;
   const t = current;
@@ -95,10 +101,7 @@ function graph(t) {
 function detail(t, events) {
   const actions = {review: ["reject", "approve"], waiting: ["cancel", "answer"], queued: ["cancel"],
     repair: ["cancel"], checking: ["cancel"], working: ["cancel"], landed: [], landing: []}[t.stage] || ["retry"];
-  const flow = ["Queued", "Build", "Verify", "Review", "Land"];
-  const position = {queued:0, working:1, repair:1, waiting:1, checking:2, review:3, landing:4, landed:5}[phase(t)];
-  const parent = data.tasks.find(item => item.id === t.after);
-  const links = parent ? `<a href="#${parent.id}">${short(parent.id)} · ${labels[parent.stage]}</a> → ` : "";
+  const parent = data.jobs.get(t.after);
   const usage = events.flatMap(e => e.data.usage ? [e.data.usage] : []);
   const cost = usage.reduce((sum, u) => sum + u.cost, 0);
   const log = events.slice().reverse().map(e => {
@@ -112,32 +115,19 @@ function detail(t, events) {
     const artifact = d.proof ? `<details><summary>Inspect attempt</summary><pre>${escape(d.diff)}\n${escape(JSON.stringify(d.proof,null,2))}</pre></details>` : "";
     return `<li><small>${when(e.at)} · ${e.actor}</small><b>${name}</b> ${escape(message)}${artifact}</li>`;
   }).join("");
-  return `<div class="case"><div class="row"><small>${links}GOAL / ${short(t.id)}</small>${badge(phase(t))}</div>
-    <h1>${title(t)}</h1>
-    <div class="row"><span>${escape(t.runtime || t.provider)} · Run ${t.run}</span>
-    <div>${actions.map(a => `<button data-action="${a}" class="${["approve","answer","retry"].includes(a) ? "primary" : ""}">${commands[a]}</button>`).join("")}</div></div>
-    ${parent && parent.stage !== "landed" && t.stage === "queued" ? `<p class="notice">Waiting for <a href="#${parent.id}">${title(parent)}</a> to land.</p>` : ""}
-    ${t.question || t.reason ? `<p class="notice">${escape(t.question || t.reason)}</p>` : ""}
-    ${position == null ? "" : `<ol>${flow.map((step,i) => `<li class="${i < position ? "done" : i === position ? "now" : ""}">${i < position ? "✓ " : ""}${step}</li>`).join("")}</ol>`}
-    <div class="columns"><div>
-      <section><h3>Change <code>price.py</code></h3>${evidence(t)}</section>
-      ${graph(t)}
-      <section><h3>Execution</h3>
+  const execution = `
       <p>Turns ${t.attempts}/${data.budget.turns} · Repairs ${t.repairs}/${data.budget.repairs} · Limit ${data.budget.seconds}s per turn</p>
       <p><span id="elapsed">${Math.round(t.updated-t.created)}s to last event</span> · ${usage.length ? "$"+cost.toFixed(3) : "—"} reported API cost</p>
       ${t.goal.note ? `<p>First attempt · ${escape(t.goal.note)}</p>` : ""}
       <details><summary>Event history · ${events.length}</summary><pre>${escape(JSON.stringify(events, null, 2))}</pre></details>
-      </section></div>
-      <section><h3>Activity <small>Latest first</small></h3><ul>${log}</ul></section>
-    </div></div>`;
+  `;
+  return goalView(t, events, parent, actions, log, execution);
 }
 
 function evidence(t) {
   const p = t.proof;
   if (!p) return "<p>Waiting for a committed change and independent checks.</p>";
-  const diff = t.diff.split("\n").slice(5).map(line =>
-    `<span class="${line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : ""}">${escape(line)}</span>`).join("");
-  return `<code>${short(t.base)} → ${t.candidate}</code><pre class="diff">${diff}</pre>
+  return `<code>${short(t.base)} → ${t.candidate}</code>
     <h3>${t.stage === "stale" ? "Expired verdict" : "Verification"} <small>${escape(p.adapter)}</small></h3>
     ${Object.entries(p.results).map(([name, ok]) => `<div class="row gate">${escape(name)}<b class="${ok ? "pass" : ok === null ? "" : "fail"}">${ok ? "✓ Passed" : ok === null ? "Pending" : "× Failed"}</b></div>`).join("")}
     <details><summary>Verdict · ${short(p.id)}</summary><pre>${escape(JSON.stringify(p,null,2))}</pre></details>`;
@@ -153,7 +143,12 @@ function render() {
   $("#timeline").hidden = !all;
   $("header").hidden = $("#work").hidden = all;
   $("#computeLink").classList.toggle("active", compute);
-  $("#branch").textContent = compute ? $("#zones").textContent : "main";
+  if (!all) {
+    $("#crumb").innerHTML = compute ? "All projects" :
+      `<a href="#all" aria-label="All goals">${icon("left")}</a> ${escape(current.project)} / <b>${title(current)}</b>`;
+    $("#branch").textContent = compute ? $("#zones").textContent :
+      duration((closed.has(current.stage) ? current.updated : data.now) - current.created);
+  }
   if (all) {
     if (lastRender !== "all-"+overview.cursor) sidebar(data.tasks);
     lastRender = "all-"+overview.cursor;
@@ -172,8 +167,7 @@ function render() {
   if (key === lastRender) return;
   lastRender = key;
   sidebar(data.tasks, current?.id);
-  $("#work").innerHTML = current ? detail(current, data.events.filter(e => e.task === current.id)) :
-    '<div class="case"><h1>Parcel pricing</h1><p>Start a goal to update the Python sample. You review the diff before it lands.</p></div>';
+  $("#work").innerHTML = detail(current, data.events);
 }
 $("#new").disabled = true;
 initNavigation();
@@ -181,12 +175,6 @@ initEnrollment();
 initControls();
 initTimeline();
 window.onhashchange = refresh;
-setInterval(() => {
-  if ($("#elapsed") && current?.stage === "working" && data.online) {
-    $("#elapsed").textContent = Math.max(0, Math.round(Date.now()/1000 - current.stamp)) + "s this turn";
-  }
-}, 1000);
-
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
