@@ -120,7 +120,8 @@ def run(config, payload, heartbeat=lambda: None):
 
     def guard():
         heartbeat()
-        if shutil.disk_usage(scratch).free < config["min_free_bytes"]:
+        # Always leave headroom for the shared verifier filesystem, even if misconfigured.
+        if shutil.disk_usage(scratch).free <= max(15 * 1024**3, config["min_free_bytes"]):
             raise RuntimeError("ZipCI storage reserve reached")
 
     def invoke(*args):

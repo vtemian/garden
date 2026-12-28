@@ -4,6 +4,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from garden.zipci import artifact_digest, pipeline, run, validate
 
@@ -79,3 +80,8 @@ class ZipCITest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "reserve"):
             run(config, self.payload | dict(source_sha256="d" * 64, snapshot=""))
         self.assertEqual(list(self.root.iterdir()), [])
+        with patch("garden.zipci.shutil.disk_usage") as disk:
+            disk.return_value.free = 15 * 1024**3
+            config["min_free_bytes"] = 0
+            with self.assertRaisesRegex(RuntimeError, "reserve"):
+                run(config, self.payload | dict(source_sha256="d" * 64, snapshot=""))
