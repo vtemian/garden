@@ -34,13 +34,13 @@ Generate the TLS private key on the server. Issue a certificate with the actual 
 
 ## Workers
 
-Open **Compute → Connect worker** and enter the pairing code from the daemon's private service log. Give the zone a name and compare the displayed capabilities with the intended host. Click a worker's name for details. Drain both workers before changing protocol versions. Check active slots, upgrade the control plane and both daemons together and resume only after both send fresh heartbeats. Changing a runtime image, architecture, tool set or slot count requires a new pairing. Revoke the old identity first.
+Open **Compute → Connect worker** and enter the pairing code from the daemon's private service log. Give the zone a name and compare the displayed capabilities with the intended host. Click a worker's name for details. Drain affected zones before changing protocol versions. Check active slots, upgrade the control plane and affected daemons together and resume only after fresh heartbeats. Changing a runtime image, architecture, tool set or slot count requires a new pairing. Revoke the old identity first.
 
 Each daemon generates its own enrollment secret and independent runtime credential, persisted in a private `data/identity.json`. Credentials never go into the operator UI or the sandbox. The short pairing code expires after ten minutes. Compare the code, tool list, architecture, slots and runtime fingerprint with the intended host before authorizing it. Anyone with operator access could pair a new verifier. Revoke a lost identity, provision fresh keys locally and pair again. Draining accepts renewals until work finishes. Revocation invalidates active assignments. Keep a compatible worker online for every required operation.
 
-### ARM64 builder
+### Linux builders
 
-Build `runtime/Dockerfile` on ARM64. It pins the native OpenAI Codex and Anthropic Claude Code executables. Both share the same image and one serialized build slot. Use the same `releases/<sha>` layout on the builder. Keep the public certificate in `runner/ca.pem` and a Python 3.12 Docker image ID in `runner/daemon.id`.
+Use `runtime/Dockerfile` on ARM64. For AMD64 run `docker buildx build --platform linux/amd64 --load --iidfile "$runner/native.id" -f runtime/Dockerfile.amd64 runtime` instead of the ARM64 build below. The AMD64 image can be assembled on ARM64. Transfer only the image, confirm its ID and run `codex --version` and `claude --version` on the target architecture. Both recipes pin native OpenAI Codex and Anthropic Claude Code releases. Both share the same image and one serialized build slot. Use the same `releases/<sha>` layout on the builder. Keep the public certificate in `runner/ca.pem` and a Python 3.12 or newer Docker image ID in `runner/daemon.id`.
 
 Run these commands from the checked release on the Linux builder as the service user. The status command also creates the empty profile directories. After pairing, enable sign-in from Garden as described below.
 
@@ -72,7 +72,11 @@ Use the native ID without its prefix in `runner/worker.json`.
 }
 ```
 
-Run `bash ops/install-builder.sh`. On a change of runtime ID or tools, first drain the old worker. Once idle, stop the old builder, revoke its identity and move its private identity directory aside on the same host. Install the new builder and pair it through Compute. The daemon has a private identity directory, read-only code, a broker socket and a relay to one TLS destination. It sees the availability of each approved CLI. Only the trusted broker has Docker access.
+Run `bash ops/install-builder.sh`. On a change of runtime ID or tools, first drain the old worker. Once idle, stop the old builder, revoke its identity and move its private identity directory aside on the same host. Install the new builder and pair it through Compute. The daemon has a private identity directory, read-only code, a broker socket and a relay to one TLS destination. It sees the availability of each approved CLI. Only the trusted launcher and broker have Docker access.
+
+On a system without a user service manager, use `bash ops/run-builder.sh` instead. Give the service a dedicated non-root UID and GID with a private `runner` directory. Keep the release root-owned and allow the isolated checkout user to read `garden/` inside its mount. Set `WORKER_UID`, `WORKER_GID` and `DOCKER_GID` for the administrator's launch command. The launcher drops privileges before starting the relay, broker and Docker client. These transient system services restart on exit but require relaunch after reboot. Stop only that instance's `-builder`, `-broker` and `-relay` units after draining before an upgrade.
+
+To run agents and ZipCI in one physical zone, provision separate service accounts, private directories, registrations and credentials. The verifier needs KVM and the trusted builder launcher needs Docker. On the second registration, submit the reviewed `/api/fleet` register command with the existing zone name and an explicit `cohost` set to the other registration's ID. This is an operator-only deployment step. Garden checks architecture, role, project and pool. The zone shows combined slots and its controls affect both registrations. The `verification` field of `/api/compute` reports the verifier's own status. A shared physical host still shares its kernel and administrator. Use a separate machine when independent hardware is required.
 
 - The broker checks local CLI login status periodically and before each model call. An unavailable provider cannot claim new work. This check cannot prove remote entitlement or remaining quota. Inspect `/api/compute` for the registered `tools` and the authenticated `ready` subset. A worker can be online with neither model connected.
 - The Git checkout runs in a fresh container with no network or credentials, up to three CPUs, 6 GiB RAM, 256 PIDs, a 180-second timeout and bounded temporary volumes. The host allows a single model response per checkout. A separate model container gets only the relevant profile, request and instructions. It has one CPU, 1 GiB RAM, no checkout and fixed TLS routes to the provider. The CLI profile is trusted and writable for login refresh. Neither the worker daemon nor the model container mounts the control database.
@@ -81,20 +85,32 @@ Run `bash ops/install-builder.sh`. On a change of runtime ID or tools, first dra
 
 ### Agent sign-ins
 
-The private staging console can initiate sign-in for **one co-located builder**. After pairing, compare the worker ID, name, tools and image from `/api/compute` with the enrollment you approved. Bind that exact 24-character ID in the service user's private directory. Repeat after re-pairing. Removing `runner/signin.worker` disables the browser path but leaves existing accounts signed in.
+Each builder keeps a separate profile per agent. Compare the worker ID, name, tools and image from `/api/compute` with the enrollment you approved. Bind the exact builder ID in the service user's private directory. Use a unique broker key on each host. Run once as the broker account after pairing.
 
 ```sh
 umask 077
 printf '%s\n' "$verified_worker_id" > "$runner/signin.worker"
+python3 -B - "$runner" <<'KEY'
+import hashlib, secrets, sys
+from pathlib import Path
+key = secrets.token_hex(32)
+with (Path(sys.argv[1]) / "signin.key").open("x") as f:
+    f.write(key)
+print(hashlib.sha256(key.encode()).hexdigest())
+KEY
 ```
 
-In **New goal → Choose agent** or **Compute → worker → Agent sign-ins**, click **Sign in**. Keep the tab open. When a CLI has signed in, the server checks its status and waits for a new operator poll before activating the temporary profile. The next worker heartbeat makes the agent selectable. An open draft never starts by itself.
+On the control host create `edge/brokers/` with mode 0700. Store just the printed fingerprint in `edge/brokers/<verified_worker_id>` under the private instance root, using a trusted installation channel. Restart the idle broker. It connects outbound on the existing TLS port with the pinned CA. No inbound worker port is needed. A worker enrollment or task credential cannot open this channel. Keep the key and both profiles outside daemon and task mounts. For an older co-located installation without a key or fingerprint, local socket mode remains supported.
+
+Removing the fingerprint cuts off remote sign-ins. Drain first for rotation or re-pairing, then bind a new private key to the approved ID. Removing a binding does not sign out an existing account. Sign out from Garden first if needed.
+
+In **New goal → Choose agent** or **Compute → worker → Agent sign-ins**, click **Sign in**. Keep the tab open. When a CLI has signed in, the server checks its status and waits for a new operator poll before activating the temporary profile. The next worker heartbeat makes the agent selectable. An open draft never starts by itself. A goal submitted through this picker stays with the selected builder, including retries and repairs. It waits during disconnection and fails if that registration is revoked. ZipCI remains independent. API goals without `requested_builder` retain automatic placement and failover.
 
 - **Codex** opens [OpenAI device sign-in](https://learn.chatgpt.com/docs/auth#login-on-headless-devices). Enable device authentication in your account or workspace. Enter only the code from your own just-started CLI on the official OpenAI page. Never share the code.
 - **Claude Code** opens [Anthropic's native sign-in flow](https://code.claude.com/docs/en/authentication). If prompted, paste the one-time response in the masked Claude Code prompt or type it and press Enter. It goes to that CLI's standard input. Never paste passwords, keys or session tokens. Follow [Anthropic's hosted CLI terms](https://code.claude.com/docs/en/legal-and-compliance). This is a private single-operator installation.
 - Use **Manage sign-ins** to open the worker panel. Finish active turns before signing out. Sign-out prevents new dispatches on that profile while the worker updates its status. A failed operation can require a fresh heartbeat or retry.
 
-Only the trusted browser, operator service and broker handle transient challenges. Keep this path private. Do not log request or response bodies. The POST requires the operator header, checks the worker binding and reaches a private Unix socket outside worker mounts. The login container uses provider-specific TLS routes and has no checkout. Sessions expire after ten minutes or 90 seconds without polling. A broker restart reaps a marked container and removes abandoned staging files. For separate builder hosts, run `bash ops/agent-login.sh "$runner" codex` or `claude` interactively on the builder. That terminal helper uses normal outbound networking.
+Only the trusted browser, operator service and broker handle transient challenges. Keep this path private. Do not log request or response bodies. The POST requires the operator header, checks the worker binding and reaches a private Unix socket outside worker mounts. The login container uses provider-specific TLS routes and has no checkout. Sessions expire after ten minutes or 90 seconds without polling. A broker restart reaps a marked container and removes abandoned staging files. For terminal-only sign-in, run `bash ops/agent-login.sh "$runner" codex` or `claude` interactively on the builder. That terminal helper uses normal outbound networking.
 
 ### AMD64 KVM verifier
 
