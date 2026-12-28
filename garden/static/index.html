@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="/style.css">
   <script defer src="/history.js"></script>
   <script defer src="/navigation.js"></script>
+  <link rel="stylesheet" href="/compute.css">
+  <script defer src="/compute.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -24,6 +26,7 @@
     </div>
     <input id="find" type="search" placeholder="Find a goal" aria-label="Search goals" hidden>
     <nav id="goals" aria-label="Goals"></nav>
+    <a href="#compute" id="computeLink" data-icon="server">Compute<span id="zones"></span></a>
     <footer><span id="connection" role="status">Connecting…</span><small id="build"></small></footer>
     <span id="count" hidden></span>
   </aside>
@@ -31,6 +34,19 @@
     <header><span>Project &nbsp; / &nbsp; <b>Parcel</b></span><code id="branch"></code></header>
     <div id="work"></div>
   </main>
+  <dialog id="enroll">
+    <form>
+      <div class="row"><h2>Connect worker</h2><button class="close" type="button" aria-label="Close">×</button></div>
+      <label><span class="row">Pairing code <small>10 min</small></span>
+        <input id="code" maxlength="12" autocomplete="off" placeholder="0000 – 0000" required>
+        From the Garden daemon on your Linux host.
+      </label>
+      <div id="scope" aria-live="polite"></div>
+      <label>Worker name<input id="workerName" required pattern="[a-zA-Z0-9_\-]{1,32}" maxlength="32"></label>
+      <div role="alert" class="fail"></div>
+      <div class="actions"><button type="button" class="close cancel">Cancel</button><button class="primary" id="register" disabled>Connect worker</button></div>
+    </form>
+  </dialog>
   <dialog id="create">
     <form>
       <div class="row"><small>Parcel &nbsp; / &nbsp; New goal</small><button type="button" class="close" aria-label="Close">×</button></div>

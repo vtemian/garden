@@ -19,6 +19,8 @@ from garden.repository import Repository
 STATIC = Path(__file__).with_name("static")
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/navigation.js": ("navigation.js", "text/javascript"),
+          "/compute.js": ("compute.js", "text/javascript"),
+          "/compute.css": ("compute.css", "text/css"),
           "/history.js": ("history.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 
