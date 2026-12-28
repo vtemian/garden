@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from garden.agent import claude_result
+from garden.egress import loopback
 
 
 def status(provider):
@@ -62,6 +63,8 @@ def infer(provider, prompt, instructions):
 
 
 if __name__ == "__main__":
-    answer, usage = infer(**json.load(sys.stdin))
+    request = json.load(sys.stdin)
+    with loopback(request["provider"]):
+        answer, usage = infer(**request)
     # Never relay error prose, login prompts, stderr, or raw CLI events.
     print(json.dumps([answer[:1400] if usage["outcome"] == "ok" else "", usage]))
