@@ -1,0 +1,78 @@
+:root {font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1d3129; background: #f6f7f3; --line: #dde4de; --green: #126544}
+* {box-sizing: border-box}
+body {margin: 0; display: grid; grid-template-columns: 262px minmax(0, 1fr)}
+aside {display: flex; flex-direction: column; background:#12372c; color:#f3fff2; padding: 21px 16px; height:100vh; position:sticky; top:0}
+.brand {display:flex; align-items:center; gap:9px; font-size:24px; font-weight:650; letter-spacing:-1px; margin:0 10px 24px}
+svg, #connection {color:#b6ed9e}
+button, input, select, textarea {font: inherit; border: 1px solid #ced9d1; border-radius: 8px; padding:9px 14px; color:inherit; background:white}
+button {cursor:pointer; font-weight:600; font-size:14px; transition:filter .15s}
+button:hover {filter:brightness(.93)}
+button:disabled {opacity:.55; cursor:wait}
+button + button {margin-left:8px}
+.primary {background:var(--green); color:white; border-color:var(--green)}
+.new {color:#163d2f; background:#c1f3a5; border:none; padding:12px}
+.rail, header, .row, h3 {display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap}
+.rail {font-size:11px; font-weight:600; color:#adc4b7; text-transform:uppercase; letter-spacing:1.6px; margin:30px 12px 10px}
+nav {overflow:auto}
+nav a {display:block; text-decoration:none; padding:13px 14px; font-weight:550; border-radius:8px; color:#e7f2eb; margin-bottom:4px}
+nav a:hover, nav a.active {background:#275040}
+nav a.active {box-shadow:inset 3px 0 #b6ed9e}
+aside small {display:block; color:#acc4b8; margin-top:4px; font-size:12px}
+footer {padding:18px 12px 0; margin-top:auto; border-top:1px solid #345649; font-size:13px}
+header {height:72px; border-bottom:1px solid var(--line); padding:0 4%; background:white}
+.case {margin:36px auto; width:92%; max-width:1200px}
+small, code {font: 12px/1.5 ui-monospace, Menlo, monospace; overflow-wrap:anywhere; color:#586d63}
+h1, h2, h3 {margin:0; letter-spacing:-.04em}
+h1 {font-size:clamp(28px, 3.2vw, 44px); font-weight:620; margin:6px 0 8px}
+h2 {font-size:28px; margin:14px 0}
+h3 {font-size:17px; letter-spacing:-.02em; margin-bottom:12px}
+p, .row {color:#53665d; font-size:14px}
+a, .pass {color:var(--green)}
+.fail {color:#a03923}
+.badge {font-size:13px; font-weight:600; padding:4px 12px; border-radius:24px; background:#e4e9e3}
+.review,.waiting,.repair,.notice {color:#805315; background:#fff0cd}
+.working,.landing {color:#115984; background:#dbeefa}
+.landed {color:#10613f; background:#d6f1dc}
+.failed,.rejected {color:#a03923; background:#fbe2d7}
+.notice {padding:12px; border-radius:8px}
+ol {display:flex; gap:6px; margin:27px 0; padding:0; list-style:none; color:#69766f; font-size:13px}
+ol li {flex:1; padding-top:9px; border-top:4px solid var(--line)}
+ol .done, ol .now {border-color:#26835c; color:var(--green); font-weight:600}
+ol .now {border-color:#e3a331; color:#875909}
+.columns {display:grid; grid-template-columns:minmax(0,1.65fr) minmax(270px,1fr); gap:20px; align-items:start}
+section, dialog {padding:22px; background:white; border-radius:14px; border:1px solid var(--line); box-shadow:0 2px 6px #19372905; color:inherit; min-width:0}
+section + section {margin-top:20px}
+pre {white-space:pre-wrap; overflow-wrap:anywhere; padding:16px; background:#f4f6f3; font:13px/1.8 ui-monospace, Menlo, monospace; max-height:320px; overflow:auto}
+.diff {background:#142c24; color:#e2eee9; padding:14px 0; border-radius:8px; margin:15px 0 24px}
+.diff span {display:block; padding:1px 14px}
+.plus {color:#c3f4ac; background:#22533b}
+.minus {color:#ffcabe; background:#4d3730}
+.gate {border-top:1px solid var(--line); padding:10px 0; text-transform:capitalize}
+summary {cursor:pointer; color:var(--green); margin-top:10px; font-size:13px}
+ul {list-style:none; margin:0; padding:0; max-height:650px; overflow:auto}
+ul li {border-left:1px solid var(--line); padding:0 0 18px 18px; margin-left:6px; position:relative; font-size:14px; color:#42564c; overflow-wrap:anywhere}
+ul li:before {content:""; position:absolute; width:7px; height:7px; border:3px solid white; background:#9db6a8; border-radius:50%; top:1px; left:-7px}
+ul li:first-child:before {background:var(--green)}
+ul small {display:block; margin-bottom:2px}
+ul b {text-transform:capitalize; margin-right:4px; color:#17392c}
+dialog {width:min(460px,94vw); padding:28px; box-shadow:0 20px 70px #11282236}
+dialog::backdrop {background:#12372c66; backdrop-filter:blur(4px)}
+.close {border:0; font-size:23px; padding:0 4px}
+.fields {display:flex; gap:16px}
+label {font-weight:550; font-size:13px; flex:1}
+input, textarea, select {display:block; width:100%; margin:6px 0 16px; font-size:15px; font-weight:400}
+dialog button.primary {width:100%; padding:12px}
+#error {position:fixed; bottom:20px; right:20px; background:#a03923; color:white; padding:14px; border-radius:8px}
+@media(max-width:980px) {.columns {grid-template-columns:100%} body {grid-template-columns:216px minmax(0,1fr)}}
+@media(max-width:700px) {
+  body {display:block}
+  aside {height:auto; position:static; display:grid; grid-template-columns:1fr auto; gap:16px; padding:14px}
+  .brand {margin:0}
+  .rail {display:none}
+  nav,footer {grid-column:span 2; display:flex; gap:10px; padding:0; border:none; justify-content:space-between}
+  nav a {flex-shrink:0; font-size:13px; padding:8px 12px}
+  header {height:50px}
+  .case {margin:20px auto}
+  ol {font-size:11px}
+  section {padding:16px}
+}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Garden · Parcel</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+        <path d="M16 28C16 14 2 21 2 6q14 0 14 15C16 7 22 3 30 3c0 12-9 12-12 17v8z"/>
+        <path d="M6 28q3-6 10-1 6-5 11 1z"/>
+      </svg>Garden
+    </div>
+    <button class="new" id="new">＋ &nbsp; New goal</button>
+    <div class="rail"><span>Goals</span><span id="count"></span></div>
+    <nav id="goals" aria-label="Goals"></nav>
+    <footer><span id="connection" role="status">Connecting…</span><small id="build"></small></footer>
+  </aside>
+  <main>
+    <header><span>Project &nbsp; / &nbsp; <b>Parcel</b></span><code id="branch"></code></header>
+    <div id="work"></div>
+  </main>
+  <dialog id="create">
+    <form>
+      <div class="row"><small>Parcel &nbsp; / &nbsp; New goal</small><button type="button" class="close" aria-label="Close">×</button></div>
+      <h2>Update parcel pricing</h2>
+      <p>Change <code>total(n)</code> in <code>price.py</code> on the sample repository. The fee applies once, even for zero items.</p>
+      <div class="fields">
+        <label>Unit price<input name="unit" type="number" min="0" max="999" required value="5"></label>
+        <label>Flat fee<input name="fee" type="number" min="0" max="999" required value="2"></label>
+      </div>
+      <label>Worker<select name="provider" id="provider"></select></label>
+      <label>Start after<select name="after" id="after"></select></label>
+      <label>First attempt guidance · optional<textarea name="note" maxlength="400" placeholder="For example, put the fee first"></textarea></label>
+      <button class="primary">Start goal →</button>
+    </form>
+  </dialog>
+  <dialog id="decision">
+    <form>
+      <div class="row"><small>Operator decision</small><button type="button" class="close" aria-label="Close">×</button></div>
+      <h2 id="decision-title"></h2>
+      <p id="context"></p>
+      <label id="response">Response<textarea name="text" maxlength="400"></textarea></label>
+      <button class="primary" id="confirm"></button>
+    </form>
+  </dialog>
+  <div id="error" role="alert" hidden></div>
+</body>
+</html>

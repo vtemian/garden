@@ -1,0 +1,139 @@
+const $ = selector => document.querySelector(selector);
+const escape = text => String(text ?? "").replace(/[&<>"']/g, char =>
+  ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[char]);
+const short = sha => sha?.slice(0, 8) || "—";
+const when = t => new Date(t * 1000).toLocaleTimeString([], {hour12: false});
+const title = t => `${t.goal.unit} per item + ${t.goal.fee} fee`;
+const labels = {working: "Building", repair: "Repair", waiting: "Question", review: "Review",
+  queued: "Queued", landed: "Landed", landing: "Landing", stale: "Outdated",
+  failed: "Failed", rejected: "Rejected", cancelled: "Cancelled"};
+const commands = {approve: "Approve & land", reject: "Reject", retry: "Retry", answer: "Answer", cancel: "Cancel"};
+const badge = stage => `<span class="badge ${stage}">${labels[stage]}</span>`;
+let data, current, decision, lastRender, busy;
+const selected = () => data.tasks.find(t => t.id === location.hash.slice(1)) || data.tasks.at(-1);
+
+async function send(form, body) {
+  if (busy) return;
+  busy = true;
+  const dialog = form.closest("dialog");
+  try {
+    const response = await fetch("/api/command", {method: "POST",
+      headers: {"Content-Type": "application/json", "X-Garden": "operator"},
+      body: JSON.stringify({...body, request: form.dataset.request})});
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    dialog.close();
+    form.reset();
+    location.hash = result.task;
+  } catch (error) {
+    dialog.close();
+    $("#error").textContent = error.message;
+    $("#error").hidden = false;
+    setTimeout(() => $("#error").hidden = true, 6000);
+  } finally { busy = false; }
+}
+
+function openForm(id) {
+  $(id + " form").dataset.request = crypto.randomUUID();
+  $(id).showModal();
+}
+document.querySelectorAll(".close").forEach(button => button.onclick = () => button.closest("dialog").close());
+$("#new").onclick = () => {
+  $("#after").innerHTML = '<option value="">No dependency</option>' + data.tasks.map(t =>
+    `<option value="${t.id}">${short(t.id)} · ${title(t)} · ${labels[t.stage]}</option>`).join("");
+  $("#provider").innerHTML = ["codex", "claude"].map(p => {
+    const enabled = data.worker.providers.includes(p);
+    return `<option value="${p}" ${enabled ? "" : "disabled"}>${p === "codex" ? "Codex" : "Claude Code"}${enabled ? "" : " · offline"}</option>`;
+  }).join("");
+  openForm("#create");
+};
+$("#create form").onsubmit = event => {
+  event.preventDefault();
+  const form = event.target, v = new FormData(form);
+  send(form, {action: "start", unit: +v.get("unit"), fee: +v.get("fee"), after: v.get("after") || null,
+    note: v.get("note"), provider: v.get("provider")});
+};
+$("#decision form").onsubmit = event => {
+  event.preventDefault();
+  send(event.target, {...decision, text: event.target.elements.text.value});
+};
+$("#work").onclick = event => {
+  const action = event.target.closest("button")?.dataset.action;
+  if (!action) return;
+  const t = current;
+  decision = {action, version: t.version, task: t.id, proof: t.proof?.id};
+  $("#decision-title").textContent = commands[action] + " this goal?";
+  $("#context").textContent = action === "approve" ? `Fast-forward main to verified commit ${t.candidate}.` :
+    action === "answer" ? t.question : title(t);
+  $("#response").hidden = ["approve", "retry"].includes(action);
+  $("#response textarea").required = action === "answer";
+  $("#response textarea").value = "";
+  $("#confirm").textContent = commands[action];
+  openForm("#decision");
+};
+
+function detail(t, events) {
+  const actions = {review: ["reject", "approve"], waiting: ["cancel", "answer"], queued: ["cancel"],
+    repair: ["cancel"], working: ["cancel"], landed: [], landing: []}[t.stage] || ["retry"];
+  const flow = ["Queued", "Build", "Verify", "Review", "Land"];
+  const position = {queued:0, working:1, repair:1, waiting:1, review:3, landing:4, landed:5}[t.stage];
+  const parent = data.tasks.find(item => item.id === t.after);
+  const links = parent ? `<a href="#${parent.id}">${short(parent.id)} · ${labels[parent.stage]}</a> → ` : "";
+  const usage = events.flatMap(e => e.data.usage ? [e.data.usage] : []);
+  const cost = usage.reduce((sum, u) => sum + u.cost, 0);
+  const log = events.slice().reverse().map(e => {
+    const d = e.data;
+    const message = d.log || d.reason || d.question || d.answer || d.runtime ||
+      (d.usage && `${d.usage.outcome} · ${d.usage.tokens ?? "—"} tokens`) ||
+      (d.proof && `${d.proof.passed ? "Passed" : "Failed"} · ${short(d.candidate)}`) || d.stage;
+    return `<li><small>${when(e.at)} · ${e.actor}</small><b>${e.kind}</b> ${escape(message)}</li>`;
+  }).join("");
+  return `<div class="case"><div class="row"><small>${links}GOAL / ${short(t.id)}</small>${badge(t.stage)}</div>
+    <h1>${title(t)}</h1>
+    <div class="row"><span>${escape(t.runtime || t.provider)} · Run ${t.run}</span>
+    <div>${actions.map(a => `<button data-action="${a}" class="${["approve","answer","retry"].includes(a) ? "primary" : ""}">${commands[a]}</button>`).join("")}</div></div>
+    ${t.question || t.reason ? `<p class="notice">${escape(t.question || t.reason)}</p>` : ""}
+    ${position == null ? "" : `<ol>${flow.map((step,i) => `<li class="${i < position ? "done" : i === position ? "now" : ""}">${i < position ? "✓ " : ""}${step}</li>`).join("")}</ol>`}
+    <div class="columns"><div>
+      <section><h3>Change <code>price.py</code></h3>${evidence(t)}</section>
+      <section><h3>Execution</h3>
+      <p>Turns ${t.attempts}/${data.budget.turns} · Repairs ${t.repairs}/${data.budget.repairs} · Limit ${data.budget.seconds}s per turn</p>
+      <p>${Math.round(t.updated-t.created)}s to last event · ${usage.length ? "$"+cost.toFixed(3) : "—"} reported API cost</p>
+      ${t.goal.note ? `<p>First attempt · ${escape(t.goal.note)}</p>` : ""}
+      <details><summary>Event history · ${events.length}</summary><pre>${escape(JSON.stringify(events, null, 2))}</pre></details>
+      </section></div>
+      <section><h3>Activity <small>Latest first</small></h3><ul>${log}</ul></section>
+    </div></div>`;
+}
+
+function evidence(t) {
+  const p = t.proof;
+  if (!p) return "<p>Waiting for a committed change and independent checks.</p>";
+  const diff = t.diff.split("\n").slice(5).map(line =>
+    `<span class="${line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : ""}">${escape(line)}</span>`).join("");
+  return `<code>${short(t.base)} → ${t.candidate}</code><pre class="diff">${diff}</pre>
+    <h3>Verification <small>Deterministic sample</small></h3>
+    ${Object.entries(p.results).map(([name, ok]) => `<div class="row gate">${escape(name)}<b class="${ok ? "pass" : "fail"}">${ok ? "✓ Passed" : "× Failed"}</b></div>`).join("")}
+    <details><summary>Verdict · ${short(p.id)}</summary><pre>${escape(JSON.stringify(p,null,2))}</pre></details>`;
+}
+
+function render() {
+  current = selected();
+  $("#connection").textContent = data.online ? "●  Worker online" : "○  Worker offline";
+  $("#new").disabled = !data.online;
+  $("#build").textContent = "Private staging · " + short(data.revision);
+  $("#branch").textContent = "main / " + short(data.project.head);
+  const key = current?.id + "/" + data.events.length;
+  if (key === lastRender) return;
+  lastRender = key;
+  $("#count").textContent = data.tasks.length;
+  $("#goals").innerHTML = data.tasks.slice().reverse().map(t => `<a href="#${t.id}" class="${current.id === t.id ? "active" : ""}">
+    ${title(t)}<small>${short(t.id)} · ${labels[t.stage]}</small></a>`).join("");
+  $("#work").innerHTML = current ? detail(current, data.events.filter(e => e.task === current.id)) :
+    '<div class="case"><h1>Parcel pricing</h1><p>Start a goal to update the Python sample. You review the diff before it lands.</p></div>';
+}
+$("#new").disabled = true;
+window.onhashchange = () => data && render();
+const stream = new EventSource("/api/events");
+stream.onmessage = event => { data = JSON.parse(event.data); render(); };
+stream.onerror = () => { $("#new").disabled = true; $("#connection").textContent = "Reconnecting…"; };
