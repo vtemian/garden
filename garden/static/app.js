@@ -21,12 +21,20 @@ async function send(form, body) {
       headers: {"Content-Type": "application/json", "X-Garden": "operator"},
       body: JSON.stringify({...body, request: form.dataset.request})});
     const result = await response.json();
-    if (!response.ok) throw Error(result.error);
+    if (response.status === 503) throw Error(result.error);
+    if (!response.ok) {
+      dialog.close();
+      throw Error(result.error);
+    }
     dialog.close();
     form.reset();
     location.hash = result.task;
   } catch (error) {
-    dialog.close();
+    if (dialog.open) {
+      const alert = dialog.querySelector("[role=alert]");
+      alert.textContent = "No confirmation received. Submit again to retry the same request.";
+      return;
+    }
     $("#error").textContent = error.message;
     $("#error").hidden = false;
     setTimeout(() => $("#error").hidden = true, 6000);
@@ -34,6 +42,7 @@ async function send(form, body) {
 }
 
 function openForm(id) {
+  $(id + " [role=alert]").textContent = "";
   $(id + " form").dataset.request = crypto.randomUUID();
   $(id).showModal();
 }
@@ -72,6 +81,16 @@ $("#work").onclick = event => {
   openForm("#decision");
 };
 
+function graph(t) {
+  const lineage = [t];
+  while (lineage[0].after) lineage.unshift(data.tasks.find(item => item.id === lineage[0].after));
+  const next = data.tasks.filter(item => item.after === t.id);
+  if (lineage.length === 1 && !next.length) return "";
+  const node = item => `<a href="#${item.id}" class="${item.id === t.id ? "here" : ""}">${short(item.id)} · ${labels[item.stage]}</a>`;
+  return `<section class="graph"><h3>Dependencies</h3>
+    <div>${lineage.map(node).join(" → ")}${next.length ? " → " + next.map(node).join(" / ") : ""}</div></section>`;
+}
+
 function detail(t, events) {
   const actions = {review: ["reject", "approve"], waiting: ["cancel", "answer"], queued: ["cancel"],
     repair: ["cancel"], working: ["cancel"], landed: [], landing: []}[t.stage] || ["retry"];
@@ -83,22 +102,28 @@ function detail(t, events) {
   const cost = usage.reduce((sum, u) => sum + u.cost, 0);
   const log = events.slice().reverse().map(e => {
     const d = e.data;
-    const message = d.log || d.reason || d.question || d.answer || d.runtime ||
+    const message = d.log || d.question || d.answer || d.runtime || d.landed?.slice(0,8) ||
+      (d.proof && `${d.proof.passed ? "Passed" : "Failed"} · ${short(d.candidate)}${d.reason ? " · " + d.reason : ""}`) ||
+      d.reason ||
       (d.usage && `${d.usage.outcome} · ${d.usage.tokens ?? "—"} tokens`) ||
-      (d.proof && `${d.proof.passed ? "Passed" : "Failed"} · ${short(d.candidate)}`) || d.stage;
-    return `<li><small>${when(e.at)} · ${e.actor}</small><b>${e.kind}</b> ${escape(message)}</li>`;
+      (d.stage === e.kind ? "" : d.stage);
+    const name = e.kind === "verified" ? "Gate" : e.kind;
+    const artifact = d.proof ? `<details><summary>Inspect attempt</summary><pre>${escape(d.diff)}\n${escape(JSON.stringify(d.proof,null,2))}</pre></details>` : "";
+    return `<li><small>${when(e.at)} · ${e.actor}</small><b>${name}</b> ${escape(message)}${artifact}</li>`;
   }).join("");
   return `<div class="case"><div class="row"><small>${links}GOAL / ${short(t.id)}</small>${badge(t.stage)}</div>
     <h1>${title(t)}</h1>
     <div class="row"><span>${escape(t.runtime || t.provider)} · Run ${t.run}</span>
     <div>${actions.map(a => `<button data-action="${a}" class="${["approve","answer","retry"].includes(a) ? "primary" : ""}">${commands[a]}</button>`).join("")}</div></div>
+    ${parent && parent.stage !== "landed" && t.stage === "queued" ? `<p class="notice">Waiting for <a href="#${parent.id}">${title(parent)}</a> to land.</p>` : ""}
     ${t.question || t.reason ? `<p class="notice">${escape(t.question || t.reason)}</p>` : ""}
     ${position == null ? "" : `<ol>${flow.map((step,i) => `<li class="${i < position ? "done" : i === position ? "now" : ""}">${i < position ? "✓ " : ""}${step}</li>`).join("")}</ol>`}
     <div class="columns"><div>
       <section><h3>Change <code>price.py</code></h3>${evidence(t)}</section>
+      ${graph(t)}
       <section><h3>Execution</h3>
       <p>Turns ${t.attempts}/${data.budget.turns} · Repairs ${t.repairs}/${data.budget.repairs} · Limit ${data.budget.seconds}s per turn</p>
-      <p>${Math.round(t.updated-t.created)}s to last event · ${usage.length ? "$"+cost.toFixed(3) : "—"} reported API cost</p>
+      <p><span id="elapsed">${Math.round(t.updated-t.created)}s to last event</span> · ${usage.length ? "$"+cost.toFixed(3) : "—"} reported API cost</p>
       ${t.goal.note ? `<p>First attempt · ${escape(t.goal.note)}</p>` : ""}
       <details><summary>Event history · ${events.length}</summary><pre>${escape(JSON.stringify(events, null, 2))}</pre></details>
       </section></div>
@@ -112,7 +137,7 @@ function evidence(t) {
   const diff = t.diff.split("\n").slice(5).map(line =>
     `<span class="${line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : ""}">${escape(line)}</span>`).join("");
   return `<code>${short(t.base)} → ${t.candidate}</code><pre class="diff">${diff}</pre>
-    <h3>Verification <small>Deterministic sample</small></h3>
+    <h3>${t.stage === "stale" ? "Expired verdict" : "Verification"} <small>Deterministic sample</small></h3>
     ${Object.entries(p.results).map(([name, ok]) => `<div class="row gate">${escape(name)}<b class="${ok ? "pass" : "fail"}">${ok ? "✓ Passed" : "× Failed"}</b></div>`).join("")}
     <details><summary>Verdict · ${short(p.id)}</summary><pre>${escape(JSON.stringify(p,null,2))}</pre></details>`;
 }
@@ -134,6 +159,11 @@ function render() {
 }
 $("#new").disabled = true;
 window.onhashchange = () => data && render();
+setInterval(() => {
+  if ($("#elapsed") && current?.stage === "working" && data.online) {
+    $("#elapsed").textContent = Math.max(0, Math.round(Date.now()/1000 - current.stamp)) + "s this turn";
+  }
+}, 1000);
 const stream = new EventSource("/api/events");
 stream.onmessage = event => { data = JSON.parse(event.data); render(); };
 stream.onerror = () => { $("#new").disabled = true; $("#connection").textContent = "Reconnecting…"; };

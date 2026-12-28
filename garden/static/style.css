@@ -76,3 +76,9 @@ dialog button.primary {width:100%; padding:12px}
   ol {font-size:11px}
   section {padding:16px}
 }
+.graph div {line-height:2.5; color:#65756d}
+.graph a {white-space:nowrap; border:1px solid var(--line); padding:6px; border-radius:6px; font-size:12px; text-decoration:none}
+.graph .here {background:#d6f1dc; border-color:#a6c8b3}
+.graph a:hover {text-decoration:underline}
+ul summary {margin-top:4px; font-size:12px}
+form [role=alert]:not(:empty) {margin:0 0 12px}

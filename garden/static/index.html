@@ -36,6 +36,7 @@
       <label>Worker<select name="provider" id="provider"></select></label>
       <label>Start after<select name="after" id="after"></select></label>
       <label>First attempt guidance · optional<textarea name="note" maxlength="400" placeholder="For example, put the fee first"></textarea></label>
+      <div role="alert" class="fail"></div>
       <button class="primary">Start goal →</button>
     </form>
   </dialog>
@@ -45,6 +46,7 @@
       <h2 id="decision-title"></h2>
       <p id="context"></p>
       <label id="response">Response<textarea name="text" maxlength="400"></textarea></label>
+      <div role="alert" class="fail"></div>
       <button class="primary" id="confirm"></button>
     </form>
   </dialog>
