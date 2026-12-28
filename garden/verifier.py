@@ -1,16 +1,18 @@
 """Deterministic sample adapter. Interpret a tiny grammar without evaluating Python."""
 
 import ast
+import base64
 import hashlib
 import json
 import re
 import sys
 from pathlib import Path
 
-from garden.ledger import MAX_REPAIRS
+from garden import zipci
+from garden.ledger import Conflict, MAX_REPAIRS
 
 REQUIRED = ("source", "linear pricing", "changed tree")
-POLICY = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+POLICY = hashlib.sha256(Path(__file__).read_bytes() + Path(zipci.__file__).read_bytes()).hexdigest()
 
 
 def digest(values):
@@ -34,7 +36,20 @@ def coefficients(node):
     raise ValueError("Expected integer linear arithmetic")
 
 
-def verify(repo, job, sha):
+def binding(repo, job, sha, fingerprint):
+    source = repo.git("show", f"{sha}:price.py", binary=True)
+    return dict(candidate=sha, fingerprint=fingerprint, source_sha256=hashlib.sha256(source).hexdigest(),
+                unit=job["goal"]["unit"], fee=job["goal"]["fee"])
+
+
+def check_payload(repo, job):
+    sha = job["candidate"]
+    payload = binding(repo, job, sha, job["proof"]["fingerprint"])
+    bundle = repo.git("bundle", "create", "-", f"refs/candidates/{sha}", binary=True)
+    return dict(payload, snapshot=base64.b64encode(bundle).decode())
+
+
+def verify(repo, job, sha, evidence=None):
     expression = repo.expression(sha)
     goal = job["goal"]
     expected = goal["unit"], goal["fee"]
@@ -60,18 +75,54 @@ def verify(repo, job, sha):
         detail += ". Use only integers, n, +, -, * and parentheses"
     proof = dict(adapter="deterministic parcel", inputs=inputs, fingerprint=digest(inputs),
                  results=results, passed=passed, detail=detail)
+    if job.get("profile"):
+        inputs.update(profile=job["profile"], builder=job["builder"], image=job["build_image"],
+                      provider=job["provider"], attempt=job["attempts"])
+        inputs["required"].append("ZipCI")
+        proof.update(fingerprint=digest(inputs), passed=False)
+        if passed:
+            results["ZipCI"] = None
+            proof["detail"] = "Awaiting independent ZipCI verification"
+            if evidence is not None:
+                context = binding(repo, job, sha, proof["fingerprint"])
+                green = zipci.validate(context, evidence, job["profile"])
+                results["ZipCI"] = green
+                proof.update(passed=green, evidence=evidence, verifier=job["worker"],
+                             adapter="deterministic parcel + ZipCI",
+                             detail=detail if green else "ZipCI refused formula. Use unit * n + fee")
     return dict(proof, id=digest(proof))
 
 
 def inspect_proposal(tx, repo, task, lease, proposal):
     job = tx.require(task, lease)
+    if job.get("operation", "build") != "build":
+        raise Conflict("Expected builder")
     sha, diff = repo.import_proposal(proposal, job["base"], job["stamp"])
     proof = verify(repo, job, sha)
+    return verdict(tx, repo, task, lease, sha, diff, proof)
+
+
+def inspect_evidence(tx, repo, task, lease, evidence):
+    job = tx.require(task, lease)
+    if (job["operation"] != "verify" or job["worker"] == job["builder"]
+            or job["runtime_id"] != job["profile"] or not isinstance(evidence, dict)):
+        raise Conflict("Expected independent verifier")
+    sha = job["candidate"]
+    if verify(repo, job, sha) != job["proof"]:
+        return tx.record(task, "invalidated", "verifier", stage="stale", reason="Inputs changed")
+    proof = verify(repo, job, sha, evidence)
+    return verdict(tx, repo, task, lease, sha, job["diff"], proof)
+
+
+def verdict(tx, repo, task, lease, sha, diff, proof):
+    job = tx.require(task, lease)
     repairs = job["repairs"]
     if repo.head() != job["base"]:
         stage, reason = "stale", "Base moved during verification"
     elif proof["passed"]:
         stage, reason = "review", ""
+    elif proof["results"].get("ZipCI", False) is None:
+        stage, reason = "checking", proof["detail"]
     elif repairs >= MAX_REPAIRS:
         stage, reason = "failed", "Repair budget exhausted. " + proof["detail"]
     else:
@@ -82,7 +133,7 @@ def inspect_proposal(tx, repo, task, lease, proposal):
                      stage=stage, reason=reason, repairs=repairs, infra=0)
 
 
-def reconcile(tx, repo):
+def reconcile(tx, repo, policies=None):
     """Run inside the writer transaction. The approve event is durable before Git moves."""
     for task, job in tx.tasks.items():
         if job["stage"] not in {"landing", "review"}:
@@ -102,9 +153,15 @@ def reconcile(tx, repo):
         if head != base:
             tx.record(task, "moved", "lander", stage="stale", reason="Review base moved")
             continue
+        if policies is not None and job.get("profile") != policies[job["project"]]["profile"]:
+            tx.record(task, "invalidated", "lander", stage="stale", reason="Verification policy changed")
+            continue
         if not approved and job["proof"]["inputs"]["policy"] == POLICY:
             continue
-        fresh = verify(repo, job, sha)
+        try:
+            fresh = verify(repo, job, sha, job["proof"].get("evidence"))
+        except ValueError:
+            fresh = {"passed": False}
         if not fresh["passed"] or fresh != job["proof"] or fresh["id"] != job.get("approved"):
             tx.record(task, "invalidated", "lander", stage="stale", reason="Verdict changed")
             continue

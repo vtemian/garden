@@ -62,6 +62,9 @@ def claim(tx, worker, head, policies):
         tool = "zipci" if verifying else job["provider"]
         if tool not in worker["tools"]:
             continue
+        if verifying and job["profile"] != policy["profile"]:
+            tx.record(job["id"], "moved", "scheduler", stage="stale", reason="Verifier profile changed")
+            continue
         if verifying and (worker["arch"] != "amd64" or worker["runtime"] != policy["profile"]
                           or job["builder"] == worker["id"]):
             continue
@@ -75,8 +78,9 @@ def claim(tx, worker, head, policies):
         now = tx.clock()
         assignment = dict(worker=worker["id"], worker_name=worker["name"], operation=worker["role"],
                           lease=uuid4().hex, expires=now + RENEW_SECONDS, deadline=now + TURN_SECONDS + 15,
-                          stage="working", stamp=int(now), reason="", runtime_id=worker["runtime"])
+                          stage="working", reason="", runtime_id=worker["runtime"])
         if not verifying:
-            assignment.update(base=head, builder=worker["id"], attempts=job["attempts"] + 1)
+            assignment.update(base=head, builder=worker["id"], attempts=job["attempts"] + 1,
+                              stamp=int(now), profile=policy["profile"], build_image=worker["runtime"])
         return tx.record(task, "claimed", "scheduler", **assignment)
     return None

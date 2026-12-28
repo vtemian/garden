@@ -97,3 +97,67 @@ class VerifierTest(unittest.TestCase):
             reconcile(tx, self.repo)
             self.assertEqual(tx.tasks[self.task]["stage"], "landed")
             self.assertIn("previous verifier", tx.tasks[self.task]["reason"])
+
+
+class IndependentCheck(unittest.TestCase):
+    def setUp(self):
+        from garden.scheduler import claim
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        repo = self.repo = Repository(root / "repo")
+        repo.initialize()
+        self.base = repo.head()
+        cm = journal(root / "db")
+        tx = self.tx = cm.__enter__()
+        self.addCleanup(cm.__exit__, None, None, None)
+        self.task = tx.command("req-start", "start", unit=5, fee=2)
+        worker = dict(project="parcel", status="active", pool="compute", slots=1, arch="amd64",
+                      runtime="b"*64, tools=["codex"], role="build", id="one", name="first")
+        self.policies = {"parcel": dict(quota=2, pool="compute", profile="a"*64)}
+        job = claim(tx, worker, self.base, self.policies)
+        proposal = dict(sha=repo.commit("5*n+2", self.base, job["stamp"]), expression="5*n+2")
+        inspect_proposal(tx, repo, self.task, job["lease"], proposal)
+        self.assertEqual(job["stage"], "checking")
+        self.assertFalse(job["proof"]["passed"])
+        self.assertIsNone(job["proof"]["results"]["ZipCI"])
+        with self.assertRaises(Conflict):
+            tx.command("bad-proof", "approve", task=self.task, version=job["version"], proof=job["proof"]["id"])
+        verifier = dict(worker, id="two", tools=["zipci"], role="verify", runtime="a"*64)
+        self.job = claim(tx, verifier, self.base, self.policies)
+
+    def submit(self, passed):
+        from garden.verifier import check_payload, inspect_evidence
+        payload = check_payload(self.repo, self.job)
+        self.assertEqual(payload["candidate"], self.job["candidate"])
+        with patch("garden.zipci.validate", return_value=passed) as check:
+            job = inspect_evidence(self.tx, self.repo, self.task, self.job["lease"], {"test": True})
+            payload.pop("snapshot")
+            check.assert_called_once_with(payload, {"test": True}, "a"*64)
+            return job
+
+    def test_guest_red_repairs(self):
+        job = self.submit(False)
+        self.assertEqual((job["stage"], job["repairs"]), ("repair", 1))
+
+    def test_independent_gate_is_fenced_and_revalidated_at_landing(self):
+        job = self.submit(True)
+        self.assertEqual(job["stage"], "review")
+        with self.assertRaises(Conflict):
+            self.submit(True)
+        self.tx.command("req-approve", "approve", task=self.task, version=job["version"],
+                        proof=job["proof"]["id"])
+        reconcile(self.tx, self.repo, self.policies)  # synthetic evidence cannot land
+        self.assertEqual(job["stage"], "stale")
+        self.assertEqual(self.repo.head(), self.base)
+
+    def test_exact_verified_head_publishes_once(self):
+        job = self.submit(True)
+        self.tx.command("req-approve", "approve", task=self.task, version=job["version"],
+                        proof=job["proof"]["id"])
+        with patch("garden.zipci.validate", return_value=True) as check:
+            reconcile(self.tx, self.repo, self.policies)
+            reconcile(self.tx, self.repo, self.policies)
+            check.assert_called_once()
+        self.assertEqual(self.repo.head(), job["candidate"])
+        self.assertEqual(sum(e["kind"] == "landed" for e in self.tx.events), 1)
