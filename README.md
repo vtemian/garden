@@ -6,7 +6,7 @@ Start with the [Factory extraction inventory](docs/extraction.md) and [staging c
 
 ## Try a goal
 
-1. In **Compute**, connect a Linux builder and an independent AMD64 ZipCI verifier. Check both runtime fingerprints. Use the [server login procedure](docs/operations.md#arm64-builder) for Codex or Claude Code before submitting work.
+1. In **Compute**, connect a Linux builder and an independent AMD64 ZipCI verifier. Check both runtime fingerprints. On a [configured private builder](docs/operations.md#agent-sign-ins), open **New goal → Choose agent** and sign in to Codex or Claude Code. Manage accounts from the worker's details in **Compute**.
 2. In **New goal**, try “Charge 7 per parcel.” Answer the question about the fixed fee with “3 once per order.” Choose amounts that differ from the current formula.
 3. Check the proposed result, the deterministic rules and the human review criterion. Use **Keep refining** for corrections. **Confirm goal** authorizes a build.
 4. Follow assignments on the **All goals** timeline. Select a goal to inspect its route, logs, checks, diff and decisions. During a build, **Compute** shows the checked-out environment and host load.
