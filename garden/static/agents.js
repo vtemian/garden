@@ -1,10 +1,13 @@
-let chosenAgent = "", authFlow, syncing;
-const agentAvailable = () => data.online && data.worker.providers.includes(chosenAgent) && !authFlow;
+let chosenAgent = "", chosenWorker, authFlow, syncing;
+const eligible = (worker, agent) => worker.role === "build" && worker.online &&
+  worker.status === "active" && worker.ready.includes(agent);
+const agentAvailable = () => data.online && data.worker.providers.includes(chosenAgent) && !authFlow &&
+  fleet.workers.some(w => w.id === chosenWorker && eligible(w, chosenAgent));
 
 function agentRows(worker, manage = false) {
   return ["codex","claude"].filter(p => worker.tools.includes(p)).map(p => {
     const signed = worker.online && worker.ready.includes(p);
-    const selected = !manage && signed && p === chosenAgent && agentAvailable();
+    const selected = !manage && worker.id === chosenWorker && p === chosenAgent && agentAvailable();
     const waiting = syncing?.worker === worker.id && syncing.provider === p;
     const action = signed ? (manage ? "logout" : "choose") : "login";
     const enabled = !waiting && worker.online && (action === "choose"
@@ -54,10 +57,11 @@ function updateAgents() {
   checkSync();
   const menu = $("#agentMenu"), trigger = $("#provider");
   trigger.setAttribute("aria-expanded", String(!menu.hidden));
-  const selected = chosenAgent && (data.worker.providers.includes(chosenAgent) || syncing?.provider === chosenAgent);
+  const pending = syncing && syncing.worker === chosenWorker && syncing.provider === chosenAgent;
+  const selected = agentAvailable() || pending;
   trigger.innerHTML = icon(selected && chosenAgent === "claude" ? "prompt" : "code") +
     (selected ? toolName(chosenAgent) : "Choose agent") + icon(menu.hidden ? "down" : "up",15);
-  $("#defineGoal").disabled = !agentAvailable() || syncing?.provider === chosenAgent;
+  $("#defineGoal").disabled = !agentAvailable() || !!pending;
   if (!menu.hidden && !authFlow) {
     const html = picker();
     if (menu.dataset.view !== html) {
@@ -83,7 +87,10 @@ function startAgent(target, w, provider, operation) {
     authFlow = null;
     if (success) {
       syncing = {worker:w.id, provider, signed:login, until:Date.now()+30000};
-      if (login && target === $("#agentMenu")) chosenAgent = provider;
+      if (login && target === $("#agentMenu")) {
+        chosenAgent = provider;
+        chosenWorker = w.id;
+      }
       sampled = 0;
       refresh();
     }
@@ -111,6 +118,7 @@ function initAgents() {
     if (!w) return;
     if (operation === "choose") {
       chosenAgent = agent;
+      chosenWorker = w.id;
       toggleAgents(false);
       $("#intent").focus();
     } else {

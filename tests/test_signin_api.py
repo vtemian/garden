@@ -82,6 +82,14 @@ class SigninAPI(unittest.TestCase):
         with self.assertRaises(Conflict):
             self.send("poll")
 
+    def test_lost_logout_reply_still_fences_the_profile(self):
+        with patch("garden.signin.Handler.handle", lambda handler: handler.rfile.readline()):
+            self.assertEqual(self.send("logout", provider="codex"), {"state":"failed"})
+        with journal(self.db) as tx:
+            fleet = Fleet(tx)
+            fleet.heartbeat(fleet.workers[self.worker], ready=["codex"])
+            self.assertEqual(fleet.public()[0]["ready"], [])
+
     def test_logout_fences_scheduling_until_fresh_signed_out_heartbeat(self):
         with journal(self.db) as tx:
             task = tx.command("req-start", "start", unit=2, fee=8)

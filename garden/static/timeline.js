@@ -49,7 +49,8 @@ function lanes(view, tracks, from, to) {
   }
   let html = "";
   for (const group of groups.values()) {
-    const first = group[0], w = fleet.workers.find(worker => worker.id === first.zone);
+    const first = group[0], w = first.zone && fleet.workers.find(worker =>
+      worker.id === first.zone || worker.verifier === first.zone);
     html += `<div class="lane"><div><b>${toolName(first.tool)}</b> <code>${group.filter(r=>!r.end).length}</code>
       <p>${w ? hardware(w.arch) : ""} ${escape(first.worker || "Legacy")}</p></div>
       <div class="runs">${group.map(run => track(run,view.jobs.get(run.task),from,to)).join("")}</div></div>`;

@@ -28,6 +28,45 @@ class SchedulingTest(unittest.TestCase):
     def open(self):
         return journal(self.db, clock=lambda: self.now)
 
+    def test_explicit_agent_stays_on_its_worker_through_definition_and_repair(self):
+        target = self.two["id"]
+        args = dict(intent="2 per item and 3 fee", requested_builder=target)
+        with self.open() as tx:
+            tx.record(self.task, "stop", "operator", stage="cancelled")
+            fleet = Fleet(tx)
+            for worker in (self.one, self.two):
+                fleet.heartbeat(worker, ready=["codex"])
+            for invalid in ("unknown", self.verifier["id"]):
+                with self.assertRaises(Conflict):
+                    tx.command("req-define", "define", **(args | dict(requested_builder=invalid)))
+            with self.assertRaises(Conflict):
+                tx.command("req-define", "define", provider="claude", **args)
+            task = tx.command("req-define", "define", **args)
+            self.assertIsNone(tx.claim("main", ["codex"]))
+            self.assertIsNone(claim(tx, self.one, "main", self.policies))
+            claim(tx, self.two, "main", self.policies)
+            tx.record(task, "result", "host", stage="definition",
+                      definition=dict(unit=2, fee=3, gates=[], outcome="Parcel"))
+        with self.open() as tx:
+            tx.command("req-confirm", "confirm", task=task, version=tx.tasks[task]["version"])
+            self.assertIsNone(claim(tx, self.one, "main", self.policies))
+            job = claim(tx, self.two, "main", self.policies)
+            tx.record(task, "submitted", "host", stage="checking", candidate="abc")
+            self.assertEqual(claim(tx, self.verifier, "main", self.policies)["operation"], "verify")
+            tx.record(task, "red", "host", stage="repair")
+            self.assertIsNone(claim(tx, self.one, "main", self.policies))
+            self.assertEqual(claim(tx, self.two, "main", self.policies)["worker"], target)
+            self.now += 31
+            fleet = Fleet(tx)
+            reap(tx, fleet)
+            self.assertIsNone(claim(tx, self.one, "main", self.policies))
+            self.assertEqual(tx.command("req-define", "define", **args), task)
+            with self.assertRaises(Conflict):
+                tx.command("req-again", "define", **args)
+            fleet.manage(target, "revoke")
+            reap(tx, fleet)
+            self.assertEqual(job["stage"], "failed")
+
     def test_quota_slots_pool_capability_and_drain(self):
         with self.open() as tx:
             tx.command("req-child", "start", unit=2, fee=0)

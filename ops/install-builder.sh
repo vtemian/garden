@@ -10,10 +10,8 @@ name=${root##*/}
 runner=$root/runner
 image=$(cat "$runner/daemon.id")
 [[ $image =~ ^sha256:[0-9a-f]{64}$ ]]
-docker image inspect "$image" >/dev/null
 native=$(cat "$runner/native.id")
 [[ $native =~ ^sha256:[0-9a-f]{64}$ ]]
-docker image inspect "$native" >/dev/null
 mkdir -p "$runner/broker" "$runner/data"
 endpoint=$(python3 -B - "$runner" <<'PY'
 import ipaddress,json,sys
@@ -23,9 +21,20 @@ root = Path(sys.argv[1])
 cfg = json.loads((root / "worker.json").read_text())
 providers = json.loads((root / "providers.json").read_text())
 native = (root / "native.id").read_text().strip()
+def expected_profile(key, spec):
+    profile = root / "profiles" / key
+    if spec["profile"] != str(profile):
+        return False
+    if not profile.exists() and not profile.is_symlink():
+        # A crash can land between the two promotion renames. Only the broker
+        # holding its instance lock may actually recover the old account.
+        old = profile.with_name(".signin-" + key) / "old"
+        return old.is_dir() and old.resolve() == old
+    return profile_path(key, spec) == profile
+
 if (sorted(cfg["tools"]) != sorted(providers) or not providers.keys() <= {"codex", "claude"}
         or not providers or "sha256:" + cfg["runtime"] != native
-        or any(spec["image"] != native or profile_path(key, spec) != root / "profiles" / key
+        or any(spec["image"] != native or not expected_profile(key, spec)
                for key, spec in providers.items())
         or cfg["brokers"] != ["/sockets/build.sock"] or cfg["relay"] != "/sockets/api.sock"
         or type(cfg["port"]) is not int or not (root / "ca.pem").is_file()):
@@ -33,6 +42,23 @@ if (sorted(cfg["tools"]) != sorted(providers) or not providers.keys() <= {"codex
 print(str(ipaddress.IPv4Address(cfg["address"])) + ":" + str(cfg["port"]))
 PY
 )
+if [[ ${1:-} == relay ]]; then
+    exec systemd-socket-activate -l "$runner/broker/api.sock" /usr/lib/systemd/systemd-socket-proxyd "$endpoint"
+fi
+docker image inspect "$image" "$native" >/dev/null
+builder=(/usr/bin/docker run --rm --name "$name-builder" --pull=never --init --read-only --network=none
+    --user="$(id -u):$(id -g)" --cap-drop=ALL --security-opt=no-new-privileges
+    --memory=128m --memory-swap=128m --pids-limit=32 --cpus=0.5 --log-driver=none
+    -v "$PWD/garden:/app/garden:ro" -v "$runner/data:/data:rw" -v "$runner/broker:/sockets:ro"
+    -v "$runner/ca.pem:/ca.pem:ro" -v "$runner/worker.json:/worker.json:ro"
+    -w /app -e GARDEN_WORKER=/worker.json "$image" python3 -B -m garden.worker)
+case ${1:-install} in
+    check) exit 0 ;;
+    broker) export GARDEN_RUNNER="$runner"; exec /usr/bin/python3 -B -m garden.broker ;;
+    builder) exec "${builder[@]}" ;;
+    install) ;;
+    *) exit 2 ;;
+esac
 units="$HOME/.config/systemd/user"
 mkdir -p "$units"
 for unit in relay.socket relay.service broker.service builder.service; do
@@ -75,7 +101,7 @@ After=$name-relay.socket $name-broker.service
 Requires=$name-relay.socket
 Wants=$name-broker.service
 [Service]
-ExecStart=/usr/bin/docker run --rm --name $name-builder --pull=never --init --read-only --network=none --user=$(id -u):$(id -g) --cap-drop=ALL --security-opt=no-new-privileges --memory=128m --memory-swap=128m --pids-limit=32 --cpus=0.5 --log-driver=none -v $PWD/garden:/app/garden:ro -v $runner/data:/data:rw -v $runner/broker:/sockets:ro -v $runner/ca.pem:/ca.pem:ro -v $runner/worker.json:/worker.json:ro -w /app -e GARDEN_WORKER=/worker.json $image python3 -B -m garden.worker
+ExecStart=${builder[*]}
 ExecStop=/usr/bin/docker stop -t 4 $name-builder
 Restart=always
 RestartSec=3

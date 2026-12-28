@@ -19,7 +19,7 @@ test("a draft stays editable without signed in agents and cannot be submitted",(
   assert.equal(c.$("#defineGoal").disabled,true);
   assert.equal(c.picker().match(/data-operation="login"/g).length,2);
   assert.match(c.picker(), /Spark/);
-  vm.runInNewContext('chosenAgent="claude"',c);
+  vm.runInNewContext('chosenAgent="claude"; chosenWorker="host"',c);
   c.data.worker.providers.push("claude");
   c.updateAgents();
   assert.equal(c.$("#defineGoal").disabled,false);
@@ -29,13 +29,38 @@ test("a draft stays editable without signed in agents and cannot be submitted",(
 
 test("losing the selected agent does not silently choose another",()=>{
   const c = setup(["codex"]);
-  vm.runInNewContext('chosenAgent="claude"',c);
+  vm.runInNewContext('chosenAgent="claude"; chosenWorker="host"',c);
   assert.equal(vm.runInNewContext("agentAvailable()",c),false);
   c.fleet.workers[0].online = false;
   assert.match(c.picker(), /Offline/);
   assert.doesNotMatch(c.picker(), /Signed in/);
   c.fleet.workers[0].role = "verify";
   assert.doesNotMatch(c.picker(), /Sign in/);
+});
+
+test("choosing one of two identical agents submits only that worker",()=>{
+  const c = setup(["codex"]);
+  const host = {...c.fleet.workers[0],name:"Bastion",id:"other"};
+  c.fleet.workers.push(host);
+  let command;
+  Object.assign(c,{crypto:{randomUUID:()=>"request"}, requestAnimationFrame(){},
+    send(_,body){command=body;},document:{addEventListener(){}},window:{addEventListener(){}}});
+  vm.runInNewContext(fs.readFileSync("garden/static/definition.js","utf8"),c);
+  c.$("#worker").addEventListener = ()=>{};
+  c.$("#intent").focus = ()=>{};
+  c.initAgents();
+  c.newGoal();
+  assert.equal(c.$("#defineGoal").disabled,true);
+  c.$("#agentMenu").onclick({target:{closest:s=>s==="[data-agent]" &&
+    {dataset:{agent:"codex",operation:"choose",zone:"other"}}}});
+  assert.equal(c.picker().match(/agent-row selected/g).length,1);
+  c.$("#intent").value = "five per item";
+  c.$("#create").onsubmit({preventDefault(){}});
+  assert.equal(command.requested_builder,"other");
+  host.ready = [];
+  c.updateAgents();
+  assert.equal(c.$("#defineGoal").disabled,true);
+  assert.doesNotMatch(c.picker(),/agent-row selected/);
 });
 
 test("manage sign-ins is scoped to the enabled worker and survives sample refresh",()=>{

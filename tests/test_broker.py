@@ -75,6 +75,21 @@ class BrokerTest(unittest.TestCase):
                     self.assertNotEqual(*leases)
                     self.assertFalse(marker.exists())
 
+    @patch("garden.sandbox.stop")
+    def test_only_recover_a_valid_turn_marker(self, stop):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)
+            marker = path / "active"
+            with Broker(path / "build.sock", self.providers, marker) as server:
+                marker.write_text("invalid")
+                with self.assertRaises(ValueError):
+                    server.cleanup()
+                stop.assert_not_called()
+                marker.write_text("d"*32)
+                server.cleanup()
+                stop.assert_called_once_with("d"*32)
+                self.assertFalse(marker.exists())
+
     def test_long_request_refreshes_broker_liveness_without_reopening_login(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)

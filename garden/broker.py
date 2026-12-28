@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import re
 import select
 import socketserver
 import subprocess
@@ -11,7 +12,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from garden import model, sandbox, signin
+from garden import auth_channel, model, sandbox, signin
 
 MAX_REQUEST = 2**20
 
@@ -98,7 +99,10 @@ class Broker(socketserver.UnixStreamServer):
 
     def cleanup(self):
         if self.marker.exists():
-            sandbox.stop(self.marker.read_text())
+            lease = self.marker.read_text()
+            if not re.fullmatch("[0-9a-f]{32}", lease):
+                raise ValueError("Invalid turn marker")
+            sandbox.stop(lease)
             self.marker.unlink()
 
     def verify_request(self, connection, address):
@@ -115,5 +119,7 @@ if __name__ == "__main__":
         with Broker(root / "broker" / "build.sock", providers, root / "active") as server, \
                 signin.Signins(root, providers) as logins:
             server.cleanup()
-            threading.Thread(target=logins.serve_forever, kwargs={"poll_interval": .1}, daemon=True).start()
+            remote = (root / "signin.key").exists()
+            target, args = (auth_channel.maintain, (logins,)) if remote else (logins.serve_forever, (.1,))
+            threading.Thread(target=target, args=args, daemon=True).start()
             server.serve_forever()

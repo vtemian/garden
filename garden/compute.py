@@ -5,19 +5,9 @@ import re
 import socket
 from urllib.parse import parse_qs
 
-from garden import scheduler
+from garden import auth_channel, scheduler
 from garden.fleet import Fleet
 from garden.ledger import Conflict, journal
-
-
-def local_builder(root):
-    runner = root.parent / "runner"
-    try:
-        if (runner / "signin.sock").is_socket():
-            return (runner / "signin.worker").read_text().strip()
-    except OSError:
-        pass
-    return None
 
 
 def signin(root, tx, action, worker, provider, token, code=""):
@@ -30,21 +20,28 @@ def signin(root, tx, action, worker, provider, token, code=""):
     fleet = Fleet(tx)
     target = next((w for w in fleet.public() if w["id"] == worker), None)
     if (not target or target["role"] != "build" or provider not in target["tools"]
-            or not target["online"] or worker != local_builder(root)):
+            or not target["online"] or not (path := auth_channel.route(root, worker))):
         raise Conflict("Sign-in unavailable for this worker")
     if action == "logout" and any(job["stage"] == "working" and job.get("worker") == worker
                                   and job["provider"] == provider for job in tx.tasks.values()):
         raise Conflict("Wait for this agent to finish before signing out.")
     message = dict(action=action, worker=worker, runtime=target["runtime"],
                    provider=provider, token=token, code=code)
+    sent = False
     try:
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(1)
-            sock.connect(str(root.parent / "runner" / "signin.sock"))
+            sock.connect(str(path))
             sock.sendall(json.dumps(message).encode() + b"\n")
+            sent = True
             with sock.makefile("rb") as stream:
                 reply = json.loads(stream.readline(4096))
     except (OSError, ValueError):
+        if sent and action == "logout":
+            # The broker may have started logout before the reply was lost.
+            # Return a failure normally so the transaction commits the fence.
+            fleet.signing_out(worker, provider)
+            return dict(state="failed")
         raise Conflict("Sign-in service unavailable") from None
     if action == "logout" and reply["state"] == "starting":
         fleet.signing_out(worker, provider)
@@ -71,7 +68,7 @@ def manage(root, tx, action, request=None, **args):
             policy = json.loads((root.parent / "edge/config.json").read_text())["projects"]["parcel"]
             if spec["runtime"] != policy["profile"] or spec["arch"] != "amd64":
                 raise Conflict("Unrecognized verification profile")
-        worker = fleet.register(args["code"], args["name"], args["spec"])
+        worker = fleet.register(args["code"], args["name"], args["spec"], cohost=args.get("cohost"))
     else:
         worker = args["worker"]
         fleet.manage(worker, action)
@@ -97,9 +94,8 @@ def view(root):
     with journal(root / "events.sqlite", write=False, create=False) as tx:
         workers = Fleet(tx).public()
         by_id = {w["id"]: w for w in workers}
-        local = local_builder(root)
         for w in workers:
-            w["signins"] = w["id"] == local and w["role"] == "build"
+            w["signins"] = w["role"] == "build" and bool(auth_channel.route(root, w["id"]))
             w["running"] = 0
         environments = []
         now = tx.clock()
@@ -116,7 +112,15 @@ def view(root):
             environments.append(dict(id=job["workspace"], worker=owner["id"], name=owner["name"],
                                      project=job["project"], branch="proposal", base=job["base"],
                                      agent=job["provider"], services=[], started=job["ready"]))
-        return dict(workers=workers, environments=environments, now=now)
+        linked = set()
+        for builder in workers:
+            if check := by_id.get(builder.get("verifier")):
+                linked.add(check["id"])
+                builder["verification"] = check
+                builder["running"] += check["running"]
+                builder["slots"] += check["slots"]
+        return dict(workers=[w for w in workers if w["id"] not in linked],
+                    environments=environments, now=now)
 
 
 def goals(root, query):
@@ -126,6 +130,9 @@ def goals(root, query):
     term = args.get("q", "").strip().casefold()
     with journal(root / "events.sqlite", write=False, create=False) as tx:
         tasks = [summary(t) for t in reversed(tx.tasks.values())]
+        zones = {w["verifier"]: w["id"] for w in Fleet(tx).public() if "verifier" in w}
+        for task in tasks:
+            task["zone"] = zones.get(task["zone"], task["zone"])
         found = [t for t in tasks if (not args.get("zone") or args["zone"] == t["zone"])
                  and (not args.get("state") or args["state"] == t["state"])
                  and (not term or term in " ".join((t["title"], t["tool"], t["id"])).casefold())]

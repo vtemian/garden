@@ -62,11 +62,14 @@ function newGoal() {
   $("#intent").value = "";
   $("#create").dataset.request = crypto.randomUUID();
   chosenAgent = data.worker.providers[0] || "";
+  const ready = fleet.workers.filter(w => eligible(w, chosenAgent));
+  chosenWorker = ready.length === 1 ? ready[0].id : undefined;
   toggleAgents(false);
   $("#create").onsubmit = event => {
     event.preventDefault();
     const intent = $("#intent").value.trim();
-    if (intent && agentAvailable()) send(event.target, {action:"define", intent, provider:chosenAgent});
+    if (intent && agentAvailable()) send(event.target, {action:"define", intent, provider:chosenAgent,
+      requested_builder:chosenWorker});
   };
   requestAnimationFrame(() => $("#intent").focus());
 }

@@ -11,7 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from garden import sandbox, scheduler, supervisor, verifier
+from garden import auth_channel, sandbox, scheduler, supervisor, verifier
 from garden.fleet import Denied, Fleet
 from garden.ledger import Conflict, journal
 from garden.repository import Repository
@@ -114,9 +114,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if self.path != "/worker" or "Transfer-Encoding" in self.headers or not 1 <= size <= 65536:
+            if "Transfer-Encoding" in self.headers or not 1 <= size <= 65536:
                 raise ValueError("Invalid request")
             body = json.loads(self.rfile.read(size), parse_constant=lambda _: None)
+            if self.path == "/broker" and self.headers.get("Upgrade") == "garden-signin":
+                return auth_channel.accept(self, **body)
+            if self.path != "/worker":
+                raise ValueError("Invalid request")
             result = self.server.control.rpc(**body)
         except Denied:
             self.send_error(403)
