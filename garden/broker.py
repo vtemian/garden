@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import re
 import select
 import socketserver
 import subprocess
@@ -98,7 +99,10 @@ class Broker(socketserver.UnixStreamServer):
 
     def cleanup(self):
         if self.marker.exists():
-            sandbox.stop(self.marker.read_text())
+            lease = self.marker.read_text()
+            if not re.fullmatch("[0-9a-f]{32}", lease):
+                raise ValueError("Invalid turn marker")
+            sandbox.stop(lease)
             self.marker.unlink()
 
     def verify_request(self, connection, address):

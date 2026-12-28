@@ -21,9 +21,20 @@ root = Path(sys.argv[1])
 cfg = json.loads((root / "worker.json").read_text())
 providers = json.loads((root / "providers.json").read_text())
 native = (root / "native.id").read_text().strip()
+def expected_profile(key, spec):
+    profile = root / "profiles" / key
+    if spec["profile"] != str(profile):
+        return False
+    if not profile.exists() and not profile.is_symlink():
+        # A crash can land between the two promotion renames. Only the broker
+        # holding its instance lock may actually recover the old account.
+        old = profile.with_name(".signin-" + key) / "old"
+        return old.is_dir() and old.resolve() == old
+    return profile_path(key, spec) == profile
+
 if (sorted(cfg["tools"]) != sorted(providers) or not providers.keys() <= {"codex", "claude"}
         or not providers or "sha256:" + cfg["runtime"] != native
-        or any(spec["image"] != native or profile_path(key, spec) != root / "profiles" / key
+        or any(spec["image"] != native or not expected_profile(key, spec)
                for key, spec in providers.items())
         or cfg["brokers"] != ["/sockets/build.sock"] or cfg["relay"] != "/sockets/api.sock"
         or type(cfg["port"]) is not int or not (root / "ca.pem").is_file()):
