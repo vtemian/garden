@@ -88,3 +88,12 @@ class VerifierTest(unittest.TestCase):
             reconcile(tx, self.repo)
             self.assertEqual(tx.tasks[self.task]["stage"], "rejected")
         self.assertEqual(self.repo.head(), self.base)
+
+    def test_published_revision_is_recovered_across_verifier_upgrade(self):
+        job = self.propose("2 + 5*n")
+        self.approve(job)
+        self.repo.publish(job["candidate"], self.base)
+        with patch("garden.verifier.POLICY", "new"), journal(self.db) as tx:
+            reconcile(tx, self.repo)
+            self.assertEqual(tx.tasks[self.task]["stage"], "landed")
+            self.assertIn("previous verifier", tx.tasks[self.task]["reason"])

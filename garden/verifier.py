@@ -90,7 +90,16 @@ def reconcile(tx, repo):
         sha, base = job["candidate"], job["base"]
         head = repo.head()
         approved = job["stage"] == "landing"
-        if head != base and not (approved and head == sha):
+        if approved and head == sha:
+            proof = job["proof"]
+            if not (proof["passed"] and proof["id"] == job["approved"]
+                    and proof["inputs"]["candidate"] == head):
+                raise ValueError("Inconsistent approval journal")
+            changed = proof["inputs"]["policy"] != POLICY or proof["inputs"]["python"] != sys.version.split()[0]
+            tx.record(task, "recovered", "lander", stage="landed", landed=sha,
+                      reason="Landed under previous verifier" if changed else "")
+            continue
+        if head != base:
             tx.record(task, "moved", "lander", stage="stale", reason="Review base moved")
             continue
         if not approved and job["proof"]["inputs"]["policy"] == POLICY:
@@ -98,9 +107,6 @@ def reconcile(tx, repo):
         fresh = verify(repo, job, sha)
         if not fresh["passed"] or fresh != job["proof"] or fresh["id"] != job.get("approved"):
             tx.record(task, "invalidated", "lander", stage="stale", reason="Verdict changed")
-            continue
-        if head == sha:
-            tx.record(task, "recovered", "lander", stage="landed", landed=sha)
             continue
         repo.publish(sha, base)
         tx.record(task, "landed", "lander", stage="landed", landed=sha)
