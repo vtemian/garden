@@ -81,6 +81,7 @@ def claim(tx, worker, head, policies):
                           stage="working", started=now, reason="", runtime_id=worker["runtime"])
         if not verifying:
             assignment.update(base=head, builder=worker["id"], attempts=job["attempts"] + 1,
-                              stamp=int(now), profile=policy["profile"], build_image=worker["runtime"])
+                              stamp=int(now), profile=policy["profile"], build_image=worker["runtime"],
+                              workspace=uuid4().hex, ready=None)
         return tx.record(task, "claimed", "scheduler", **assignment)
     return None

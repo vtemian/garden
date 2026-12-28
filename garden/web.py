@@ -71,8 +71,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, snapshot(self.server.root))
         path, _, query = self.path.partition("?")
         if path == "/api/compute":
+            return self.reply(200, compute.view(self.server.root))
+        if path == "/api/goals":
             try:
-                return self.reply(200, compute.view(self.server.root, query))
+                return self.reply(200, compute.goals(self.server.root, query))
             except ValueError:
                 return self.reply(400, {"error": "Invalid filters"})
         if self.path == "/api/events":

@@ -91,23 +91,21 @@ class WebTest(unittest.TestCase):
             fleet = Fleet(tx)
             fleet.heartbeat(fleet.workers[worker])
             claim(tx, fleet.workers[worker], "head", {"parcel": dict(quota=1, pool="compute", profile="a"*64)})
-        status, data = self.request(path="/api/compute?limit=999&page=2")
-        self.assertEqual((status, data["count"], len(data["tasks"])), (200, 1000, 100))
-        self.assertEqual(data["tasks"][0]["title"], "899 per item + 8 fee")
+        status, page = self.request(path="/api/goals?limit=999&page=2")
+        self.assertEqual((status, page["count"], len(page["goals"])), (200, 1000, 100))
+        self.assertEqual(page["goals"][0]["title"], "899 per item + 8 fee")
+        _, data = self.request(path="/api/compute")
+        self.assertEqual(set(data), {"workers", "environments", "now"})
         self.assertEqual(data["workers"][0]["running"], 1)
-        active = data["workers"][0]["active"][0]
-        self.assertNotIn(active, data["tasks"])  # Worker details are independent of pagination.
-        self.assertEqual(active["tool"], "codex")
-        self.assertGreaterEqual(active["started"], active["created"])
-        self.assertEqual(data["environments"][0]["running"], 1)
+        self.assertEqual(data["environments"], [])
         for key in ["identity", "enrollment", "lease", "withheld"]:
-            self.assertNotIn(key, json.dumps(data))
-        filtered = self.request(path=f"/api/compute?state=working&zone={worker}&q=Codex")[1]
+            self.assertNotIn(key, json.dumps([data, page]))
+        filtered = self.request(path=f"/api/goals?state=working&zone={worker}&q=Codex")[1]
         self.assertEqual(filtered["count"], 1)
+        self.assertNotIn(filtered["goals"][0], page["goals"])
         for action in ("drain", "resume", "drain"):
             self.assertEqual(self.request(dict(action=action, request="req-"+action, worker=worker), path)[0], 200)
         self.assertEqual(self.request(path="/api/compute")[1]["workers"][0]["status"], "active")
         self.assertEqual(self.request(dict(action="revoke", request="req-revoke", worker=worker), path)[0], 200)
-        _, data = self.request(path="/api/compute?state=queued")
-        self.assertEqual(data["count"], 1000)
-        self.assertFalse(data["workers"])
+        self.assertEqual(self.request(path="/api/goals?state=queued")[1]["count"], 1000)
+        self.assertFalse(self.request(path="/api/compute")[1]["workers"])

@@ -50,28 +50,40 @@ def summary(task):
                 created=task["created"], updated=task["updated"])
 
 
-def view(root, query):
+def view(root):
+    with journal(root / "events.sqlite", write=False, create=False) as tx:
+        workers = Fleet(tx).public()
+        by_id = {w["id"]: w for w in workers}
+        for w in workers:
+            w["running"] = 0
+        environments = []
+        now = tx.clock()
+        for job in tx.tasks.values():
+            if job["stage"] != "working" or job["expires"] <= now:
+                continue
+            owner = by_id.get(job.get("worker"))
+            if not owner:
+                continue
+            owner["running"] += 1
+            if job["operation"] != "build" or job.get("ready") is None:
+                continue
+            # Parcel uses a fresh Git clone per sandbox and needs no data services.
+            environments.append(dict(id=job["workspace"], worker=owner["id"], name=owner["name"],
+                                     project=job["project"], branch="proposal", base=job["base"],
+                                     agent=job["provider"], services=[], started=job["ready"]))
+        return dict(workers=workers, environments=environments, now=now)
+
+
+def goals(root, query):
     args = {k: v[0] for k, v in parse_qs(query, max_num_fields=8).items()}
     limit = min(100, max(1, int(args.get("limit", 25))))
     page = max(1, int(args.get("page", 1)))
     term = args.get("q", "").strip().casefold()
     with journal(root / "events.sqlite", write=False, create=False) as tx:
-        workers = Fleet(tx).public()
         tasks = [summary(t) for t in reversed(tx.tasks.values())]
-        active = {}
-        for task in tasks:
-            if task["state"] == "working":
-                active.setdefault(task["zone"], []).append(task)
-        for w in workers:
-            w["active"] = active.get(w["id"], [])
-            w["running"] = len(w["active"])
-        environments = [dict(worker=w["id"], name=w["name"], runtime=w["runtime"], tool=tool,
-                             running=sum(t["tool"] == tool for t in w["active"]),
-                             online=w["online"]) for w in workers for tool in w["tools"]]
         found = [t for t in tasks if (not args.get("zone") or args["zone"] == t["zone"])
                  and (not args.get("state") or args["state"] == t["state"])
                  and (not term or term in " ".join((t["title"], t["tool"], t["id"])).casefold())]
         page = min(page, max(1, (len(found) + limit - 1) // limit))
-        return dict(workers=workers, environments=environments, recent=tasks[:2],
-                    tasks=found[(page - 1) * limit:page * limit], page=page, limit=limit,
+        return dict(goals=found[(page - 1) * limit:page * limit], page=page, limit=limit,
                     count=len(found), total=len(tasks), now=tx.clock())

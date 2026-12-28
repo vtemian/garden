@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from garden.compute import view
 from garden.control import Control
 from garden.fleet import Denied, Fleet
 from garden.ledger import Conflict, journal
@@ -52,6 +53,10 @@ class ControlTest(unittest.TestCase):
 
         self.rpc("log", BUILD, **args, message="Bearer hidden")
         payload = new["payload"]
+        env, = view(self.api.root)["environments"]
+        self.assertEqual((env["agent"], env["branch"], env["base"]), ("codex", "proposal", payload["base"]))
+        self.assertEqual(env["services"], [])
+        self.assertNotEqual(env["id"], new["lease"])
         sha = self.api.repo.commit("3*n+8", payload["base"], payload["stamp"])
         proposal = dict(sha=sha, expression="3*n+8")
         self.rpc("submit", BUILD, **args, usage=dict(outcome="ok", session="abc", cost=0),
@@ -61,11 +66,9 @@ class ControlTest(unittest.TestCase):
         self.assertIsNone(self.rpc("claim", BUILD))
         check = self.rpc("claim", VERIFY)
         self.assertEqual(check["payload"]["candidate"], sha)
-        from garden.compute import view
-        overview = view(self.api.root, "q=ZipCI")
-        self.assertEqual(overview["tasks"][0]["tool"], "zipci")
+        overview = view(self.api.root)
         self.assertEqual([w["running"] for w in overview["workers"]], [0, 1])
-        self.assertEqual([e["running"] for e in overview["environments"]], [0, 1])
+        self.assertEqual(overview["environments"], [])
         args.update(lease=check["lease"])
         with self.assertRaises(Conflict):
             self.rpc("submit", BUILD, **args, evidence={})
@@ -80,8 +83,11 @@ class ControlTest(unittest.TestCase):
 
     def test_cancel_stops_all_further_writes(self):
         job = self.rpc("claim", BUILD)
+        self.rpc("log", BUILD, lease=job["lease"], task=self.task, message="Checked out")
+        self.assertEqual(len(view(self.api.root)["environments"]), 1)
         with journal(self.api.db) as tx:
             tx.command("req-cancel", "cancel", task=self.task, version=tx.tasks[self.task]["version"])
+        self.assertEqual(view(self.api.root)["environments"], [])
         for action in ("log", "renew", "submit", "interrupt"):
             with self.assertRaises(Conflict):
                 self.rpc(action, BUILD, lease=job["lease"], task=self.task)

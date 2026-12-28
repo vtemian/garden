@@ -74,6 +74,9 @@ class Control:
             elif action == "log":
                 if not isinstance(data["message"], str) or job["lines"] >= 32:
                     raise ValueError("Invalid log")
+                if job["operation"] == "build" and job["lines"] == 0:
+                    # The sandbox emits its first event after checkout. This is telemetry only.
+                    tx.record(task, "workspace", "worker", ready=tx.clock())
                 tx.record(task, "log", "worker", log=sandbox.redact_evidence(data["message"])[:500],
                           lines=job["lines"] + 1)
             elif action == "submit" and worker["role"] == "verify":
