@@ -5,19 +5,9 @@ import re
 import socket
 from urllib.parse import parse_qs
 
-from garden import scheduler
+from garden import auth_channel, scheduler
 from garden.fleet import Fleet
 from garden.ledger import Conflict, journal
-
-
-def local_builder(root):
-    runner = root.parent / "runner"
-    try:
-        if (runner / "signin.sock").is_socket():
-            return (runner / "signin.worker").read_text().strip()
-    except OSError:
-        pass
-    return None
 
 
 def signin(root, tx, action, worker, provider, token, code=""):
@@ -30,7 +20,7 @@ def signin(root, tx, action, worker, provider, token, code=""):
     fleet = Fleet(tx)
     target = next((w for w in fleet.public() if w["id"] == worker), None)
     if (not target or target["role"] != "build" or provider not in target["tools"]
-            or not target["online"] or worker != local_builder(root)):
+            or not target["online"] or not (path := auth_channel.route(root, worker))):
         raise Conflict("Sign-in unavailable for this worker")
     if action == "logout" and any(job["stage"] == "working" and job.get("worker") == worker
                                   and job["provider"] == provider for job in tx.tasks.values()):
@@ -40,7 +30,7 @@ def signin(root, tx, action, worker, provider, token, code=""):
     try:
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(1)
-            sock.connect(str(root.parent / "runner" / "signin.sock"))
+            sock.connect(str(path))
             sock.sendall(json.dumps(message).encode() + b"\n")
             with sock.makefile("rb") as stream:
                 reply = json.loads(stream.readline(4096))
@@ -97,9 +87,8 @@ def view(root):
     with journal(root / "events.sqlite", write=False, create=False) as tx:
         workers = Fleet(tx).public()
         by_id = {w["id"]: w for w in workers}
-        local = local_builder(root)
         for w in workers:
-            w["signins"] = w["id"] == local and w["role"] == "build"
+            w["signins"] = w["role"] == "build" and bool(auth_channel.route(root, w["id"]))
             w["running"] = 0
         environments = []
         now = tx.clock()
