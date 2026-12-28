@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 
+from garden import metrics
 from garden.ledger import Conflict
 
 PAIR_SECONDS = 600
@@ -34,7 +35,9 @@ class Fleet:
         self.db.execute("""CREATE TABLE IF NOT EXISTS fleet_events (
             seq INTEGER PRIMARY KEY, worker TEXT NOT NULL, action TEXT, at REAL, data TEXT)""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS pulses (
-            worker TEXT PRIMARY KEY, at REAL NOT NULL)""")
+            worker TEXT PRIMARY KEY, at REAL NOT NULL, metrics TEXT)""")
+        if "metrics" not in {row[1] for row in self.db.execute("PRAGMA table_info(pulses)")}:
+            self.db.execute("ALTER TABLE pulses ADD COLUMN metrics TEXT")
         self.workers = {}
         for worker, data in self.db.execute("SELECT worker,data FROM fleet_events ORDER BY seq"):
             self.workers.setdefault(worker, {"id": worker}).update(json.loads(data))
@@ -111,17 +114,18 @@ class Fleet:
                 return worker
         raise Denied("Worker is not registered")
 
-    def heartbeat(self, worker):
-        self.db.execute("INSERT OR REPLACE INTO pulses VALUES(?,?)", (worker["id"], self.tx.clock()))
+    def heartbeat(self, worker, sample=None):
+        self.db.execute("INSERT OR REPLACE INTO pulses VALUES(?,?,?)",
+                        (worker["id"], self.tx.clock(), metrics.encode(sample)))
 
     def public(self):
-        pulses = dict(self.db.execute("SELECT worker,at FROM pulses"))
+        pulses = {key: (at, sample) for key, at, sample in self.db.execute("SELECT * FROM pulses")}
         result = []
         for worker in self.workers.values():
             if worker["status"] == "revoked":
                 continue
             visible = {k: v for k, v in worker.items() if k not in ("identity", "enrollment")}
-            last = pulses.get(worker["id"])
-            result.append(dict(visible, last=last,
+            last, sample = pulses.get(worker["id"], (None, None))
+            result.append(dict(visible, last=last, metrics=json.loads(sample) if sample else None,
                                online=last is not None and self.tx.clock() - last < RENEW_SECONDS))
         return result
