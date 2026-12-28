@@ -1,0 +1,18 @@
+# Cross-assemble on ARM builders without running the target CLI binaries in emulation.
+FROM --platform=$BUILDPLATFORM node:22-trixie@sha256:072889700aecef94c5cee46c6e60107cc2aaad9aa9e418ce05abaa1e85752ee3 AS packages
+ARG TARGETARCH
+RUN test "$TARGETARCH" = amd64
+ADD https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-x64.tgz /tmp/codex.tgz
+ADD https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.358.tgz /tmp/claude.tgz
+RUN echo '27834356eb39a264c22bea2737e6bc28551c5e63f675d737141fc53e292b1907c8539789c8c67fe60bb96efa78f7ef696dbbf1d98c0ee950ccaa64fe6ab73242  /tmp/codex.tgz' | sha512sum -c - && \
+    echo '849ceaecafa85b02d901ee95969080be4d961376502b26f34af7811376bef550f920240792873e279c2ed5a89a6c9b9369f308987112f62f4241823a2df17528  /tmp/claude.tgz' | sha512sum -c - && \
+    mkdir /opt/codex && \
+    tar -zxf /tmp/codex.tgz --strip-components=3 -C /opt/codex package/vendor/x86_64-unknown-linux-musl && \
+    tar -zxf /tmp/claude.tgz --strip-components=1 -C /usr/local/bin package/claude && \
+    chmod 755 /usr/local/bin/claude
+
+FROM node:22-trixie@sha256:072889700aecef94c5cee46c6e60107cc2aaad9aa9e418ce05abaa1e85752ee3
+COPY --from=packages /opt/codex /opt/codex
+COPY --from=packages /usr/local/bin/claude /usr/local/bin/claude
+ENV PATH="/opt/codex/bin:/opt/codex/codex-path:${PATH}" DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+USER 1000:1000
