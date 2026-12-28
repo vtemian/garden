@@ -38,6 +38,8 @@ class SandboxTest(unittest.TestCase):
         config = dict(image="sha256:" + "1"*64, model="/model")
         argv = launch("codex", "lease", config)
         self.assertIn("--network=none", argv)
+        self.assertIn("--cpus=3", argv)
+        self.assertIn("--cpu-shares=64", argv)
         self.assertIn("--cap-drop=ALL", argv)
         self.assertNotIn("--env-file", argv)
         for i, flag in enumerate(argv):

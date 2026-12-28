@@ -35,7 +35,7 @@ def launch(provider, lease, config):
     command = [
         "docker", "run", "--pull=never", "--rm", "--init", "--name", container_name(lease), "-i",
         "--user=1000:1000", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only",
-        "--cpus=3", "--memory=6g", "--memory-swap=6g", "--pids-limit=256", "--log-driver=none",
+        "--cpus=3", "--cpu-shares=64", "--memory=6g", "--memory-swap=6g", "--pids-limit=256", "--log-driver=none",
         "--tmpfs=/tmp:rw,size=256m,mode=1777", "--workdir=/tmp",
         "--tmpfs=/home/node:rw,size=64m,mode=700,uid=1000,gid=1000", "-e", "HOME=/home/node",
         "-e", "PYTHONPATH=/opt/app", "-v", f"{Path(__file__).parent.resolve()}:/opt/app/garden:ro",
