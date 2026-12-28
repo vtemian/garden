@@ -56,8 +56,9 @@ def usage_record(data):
             or not isinstance(data.get("session"), str)
             or not re.fullmatch(r"[a-zA-Z0-9-]{0,80}", data["session"])
             or type(data.get("tokens", 0)) is not int or not 0 <= data.get("tokens", 0) <= 10**8
-            or type(data.get("cost")) not in (int, float) or not 0 <= data["cost"] <= 1000
-            or not math.isfinite(data["cost"])):
+            or "cost" not in data or (data["cost"] is not None and (
+                type(data["cost"]) not in (int, float) or not 0 <= data["cost"] <= 1000
+                or not math.isfinite(data["cost"])))):
         raise ValueError("Bad usage data")
     return data
 
