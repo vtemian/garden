@@ -10,10 +10,8 @@ name=${root##*/}
 runner=$root/runner
 image=$(cat "$runner/daemon.id")
 [[ $image =~ ^sha256:[0-9a-f]{64}$ ]]
-docker image inspect "$image" >/dev/null
 native=$(cat "$runner/native.id")
 [[ $native =~ ^sha256:[0-9a-f]{64}$ ]]
-docker image inspect "$native" >/dev/null
 mkdir -p "$runner/broker" "$runner/data"
 endpoint=$(python3 -B - "$runner" <<'PY'
 import ipaddress,json,sys
@@ -33,6 +31,23 @@ if (sorted(cfg["tools"]) != sorted(providers) or not providers.keys() <= {"codex
 print(str(ipaddress.IPv4Address(cfg["address"])) + ":" + str(cfg["port"]))
 PY
 )
+if [[ ${1:-} == relay ]]; then
+    exec systemd-socket-activate -l "$runner/broker/api.sock" /usr/lib/systemd/systemd-socket-proxyd "$endpoint"
+fi
+docker image inspect "$image" "$native" >/dev/null
+builder=(/usr/bin/docker run --rm --name "$name-builder" --pull=never --init --read-only --network=none
+    --user="$(id -u):$(id -g)" --cap-drop=ALL --security-opt=no-new-privileges
+    --memory=128m --memory-swap=128m --pids-limit=32 --cpus=0.5 --log-driver=none
+    -v "$PWD/garden:/app/garden:ro" -v "$runner/data:/data:rw" -v "$runner/broker:/sockets:ro"
+    -v "$runner/ca.pem:/ca.pem:ro" -v "$runner/worker.json:/worker.json:ro"
+    -w /app -e GARDEN_WORKER=/worker.json "$image" python3 -B -m garden.worker)
+case ${1:-install} in
+    check) exit 0 ;;
+    broker) export GARDEN_RUNNER="$runner"; exec /usr/bin/python3 -B -m garden.broker ;;
+    builder) exec "${builder[@]}" ;;
+    install) ;;
+    *) exit 2 ;;
+esac
 units="$HOME/.config/systemd/user"
 mkdir -p "$units"
 for unit in relay.socket relay.service broker.service builder.service; do
@@ -75,7 +90,7 @@ After=$name-relay.socket $name-broker.service
 Requires=$name-relay.socket
 Wants=$name-broker.service
 [Service]
-ExecStart=/usr/bin/docker run --rm --name $name-builder --pull=never --init --read-only --network=none --user=$(id -u):$(id -g) --cap-drop=ALL --security-opt=no-new-privileges --memory=128m --memory-swap=128m --pids-limit=32 --cpus=0.5 --log-driver=none -v $PWD/garden:/app/garden:ro -v $runner/data:/data:rw -v $runner/broker:/sockets:ro -v $runner/ca.pem:/ca.pem:ro -v $runner/worker.json:/worker.json:ro -w /app -e GARDEN_WORKER=/worker.json $image python3 -B -m garden.worker
+ExecStart=${builder[*]}
 ExecStop=/usr/bin/docker stop -t 4 $name-builder
 Restart=always
 RestartSec=3
