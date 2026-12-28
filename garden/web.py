@@ -167,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.authorized() or self.headers.get("X-Garden") != "operator"
                 or self.headers.get("Content-Type") != "application/json"):
             return self.reply(403, {"error": "Expected a same-origin operator command"})
-        if self.path not in {"/api/command", "/api/fleet"}:
+        if self.path not in {"/api/command", "/api/fleet", "/api/signin"}:
             return self.reply(404, {"error": "Unknown route"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -175,7 +175,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid size")
             body = json.loads(self.rfile.read(size))
             with journal(self.server.root / "events.sqlite", create=False) as tx:
-                if self.path == "/api/fleet":
+                if self.path == "/api/signin":
+                    response = compute.signin(self.server.root, tx, **body)
+                elif self.path == "/api/fleet":
                     response = compute.manage(self.server.root, tx, **body)
                 else:
                     response = {"task": tx.command(**body)}
