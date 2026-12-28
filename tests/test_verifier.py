@@ -89,6 +89,23 @@ class VerifierTest(unittest.TestCase):
             self.assertEqual(tx.tasks[self.task]["stage"], "rejected")
         self.assertEqual(self.repo.head(), self.base)
 
+    def test_identical_commits_under_two_goals_get_one_landing_even_on_recovery(self):
+        first = self.propose("5*n+2")
+        self.approve(first)
+        with journal(self.db) as tx:
+            other = tx.command("req-other", "start", unit=5, fee=2)
+            job = tx.claim(self.base, ["codex"])
+            tx.record(other, "same-second", "test", stamp=first["stamp"])
+            inspect_proposal(tx, self.repo, other, job["lease"],
+                             dict(sha=first["candidate"], expression="5*n+2"))
+            tx.command("req-other-approval", "approve", task=other, version=job["version"],
+                       proof=job["proof"]["id"])
+        self.repo.publish(first["candidate"], self.base)
+        with journal(self.db) as tx:
+            reconcile(tx, self.repo)
+            self.assertEqual(tx.tasks[self.task]["stage"], "landed")
+            self.assertEqual(tx.tasks[other]["stage"], "stale")
+
     def test_published_revision_is_recovered_across_verifier_upgrade(self):
         job = self.propose("2 + 5*n")
         self.approve(job)

@@ -135,12 +135,18 @@ def verdict(tx, repo, task, lease, sha, diff, proof):
 
 def reconcile(tx, repo, policies=None):
     """Run inside the writer transaction. The approve event is durable before Git moves."""
+    head = None
+    landed = {j["landed"] for j in tx.tasks.values() if j["stage"] == "landed"}
     for task, job in tx.tasks.items():
         if job["stage"] not in {"landing", "review"}:
             continue
         sha, base = job["candidate"], job["base"]
-        head = repo.head()
+        if head is None:
+            head = repo.head()
         approved = job["stage"] == "landing"
+        if sha in landed:
+            tx.record(task, "moved", "lander", stage="stale", reason="Commit already landed")
+            continue
         if approved and head == sha:
             proof = job["proof"]
             if not (proof["passed"] and proof["id"] == job["approved"]
@@ -149,6 +155,7 @@ def reconcile(tx, repo, policies=None):
             changed = proof["inputs"]["policy"] != POLICY or proof["inputs"]["python"] != sys.version.split()[0]
             tx.record(task, "recovered", "lander", stage="landed", landed=sha,
                       reason="Landed under previous verifier" if changed else "")
+            landed.add(sha)
             continue
         if head != base:
             tx.record(task, "moved", "lander", stage="stale", reason="Review base moved")
@@ -167,3 +174,5 @@ def reconcile(tx, repo, policies=None):
             continue
         repo.publish(sha, base)
         tx.record(task, "landed", "lander", stage="landed", landed=sha)
+        head = sha  # publish checked the actual ref. Invalidate other reviews of the old base.
+        landed.add(sha)
