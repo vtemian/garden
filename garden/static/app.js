@@ -123,7 +123,7 @@ function evidence(t) {
 
 function render() {
   $("#connection").textContent = data.online ? "●  Connected" : "○  Scheduler offline";
-  $("#new").disabled = !data.online || !data.worker.providers.length;
+  $("#new").disabled = !data.online;
   $("#build").textContent = "Private staging · " + short(data.revision);
   const compute = location.hash === "#compute";
   const creating = location.hash === "#new";
@@ -143,6 +143,7 @@ function render() {
       newGoal();
       lastRender = "new";
     }
+    updateAgents();
     return;
   }
   if (!all) {
@@ -175,6 +176,7 @@ function render() {
 $("#new").disabled = true;
 initNavigation();
 initEnrollment();
+initAgents();
 initControls();
 initTimeline();
 window.onhashchange = refresh;

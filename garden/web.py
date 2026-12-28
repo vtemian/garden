@@ -26,6 +26,9 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/goal.js": ("goal.js", "text/javascript"),
           "/goal.css": ("goal.css", "text/css"),
           "/definition.js": ("definition.js", "text/javascript"),
+          "/signin.js": ("signin.js", "text/javascript"),
+          "/agents.js": ("agents.js", "text/javascript"),
+          "/agents.css": ("agents.css", "text/css"),
           "/definition.css": ("definition.css", "text/css"),
           "/history.js": ("history.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
@@ -167,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.authorized() or self.headers.get("X-Garden") != "operator"
                 or self.headers.get("Content-Type") != "application/json"):
             return self.reply(403, {"error": "Expected a same-origin operator command"})
-        if self.path not in {"/api/command", "/api/fleet"}:
+        if self.path not in {"/api/command", "/api/fleet", "/api/signin"}:
             return self.reply(404, {"error": "Unknown route"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -175,7 +178,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid size")
             body = json.loads(self.rfile.read(size))
             with journal(self.server.root / "events.sqlite", create=False) as tx:
-                if self.path == "/api/fleet":
+                if self.path == "/api/signin":
+                    response = compute.signin(self.server.root, tx, **body)
+                elif self.path == "/api/fleet":
                     response = compute.manage(self.server.root, tx, **body)
                 else:
                     response = {"task": tx.command(**body)}

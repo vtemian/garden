@@ -1,0 +1,64 @@
+#provider, .agent-row, .agent-mark, .agent-heading, .agent-worker, .agent-action, .agent-connected,
+.agent-code, .provider-link, .agent-progress, .agent-progress span, .agent-terminal div, .agent-body > span {
+  display:flex; align-items:center; gap:8px
+}
+#provider {padding:8px 12px; color:var(--green); border:0; font-weight:550}
+#provider[aria-expanded=true], .agent-row.selected, .agent-row:hover {background:#eaf2ed}
+#newGoal #defineGoal:disabled {background:#e7ece9; color:#63766d; border-color:transparent; opacity:1; cursor:default}
+.agent-menu {width:min(380px,100%); margin:-13px 0 0 20px; position:relative; border:1px solid #d7e0db;
+  padding:0 8px 8px; border-radius:15px; background:white; box-shadow:0 10px 32px #10271b18,0 2px 6px #10271b08}
+.agent-menu, #workerAgents {scroll-margin-block:22px}
+.agent-menu:has(.agent-challenge) {width:min(420px,100%); padding:0}
+.agent-heading {height:47px; font-size:14px; font-weight:600; padding:0 12px; border-bottom:1px solid #e5eae6}
+.agent-worker {font:500 13px/18px Inter,system-ui,sans-serif; margin-left:auto; color:var(--slate)}
+.agent-worker svg {width:19px; height:19px}
+button.agent-row {margin:0; width:100%; min-height:62px; font-size:15px; text-align:left; font-weight:550;
+  padding:8px 10px; gap:12px; border:0; border-radius:9px; background:transparent}
+.agent-row.selected {color:var(--green)}
+.agent-row:disabled {cursor:default}
+.agent-row > :last-child {margin-left:auto}
+.agent-row > span:nth-child(2) {margin-left:0; color:#153b30}
+.agent-mark {width:34px; height:34px; justify-content:center; border-radius:9px; flex:none}
+.agent-mark.codex {color:#274c72; background:#e9f0f6}
+.agent-mark.claude {color:#ad5436; background:#fbeee7}
+.agent-connected,.agent-action {color:var(--green); font-size:13px; font-weight:500; gap:5px}
+.agent-action {padding:6px 11px}
+[data-operation=login] .agent-action {border:1px solid #cfdcd4; border-radius:8px}
+.agent-challenge {font-size:14px; color:#153b30}
+.agent-challenge button {font-size:13px; padding:3px; background:transparent; border:0}
+.agent-challenge .agent-heading {height:61px; padding:0 17px; font-size:16px; gap:12px}
+.agent-body {display:grid; padding:17px 20px 19px; gap:15px}
+.agent-code {border:1px solid #dbe5de; background:#f3f7f4; padding:12px 16px; border-radius:9px; justify-content:space-between}
+.agent-code code {color:inherit; font-size:clamp(16px,3vw,23px); letter-spacing:.08em}
+.agent-code button {color:var(--green)}
+.provider-link {justify-content:center; text-decoration:none; background:var(--green); color:white; border-radius:8px; font-weight:550; min-height:41px}
+.provider-link:hover {filter:brightness(.93)}
+.agent-progress {justify-content:space-between; color:var(--slate); font-size:13px}
+.agent-progress .spinner {border-color:var(--green); border-top-color:transparent}
+.agent-terminal {padding:13px 15px; color:white; background:#19241f; border-radius:9px; font:13px/1.5 Menlo,monospace}
+.agent-terminal div {font-size:12px; color:#d6e1d9; margin-bottom:10px}
+.agent-terminal div svg {color:#e6a083}
+.agent-terminal div span {margin-left:auto; color:#b3cab9}
+.agent-terminal label {font:inherit; cursor:text}
+.agent-terminal input {display:inline-block; width:60px; padding:0; background:transparent; color:white; border:none;
+  margin:0; font:inherit; border-left:6px solid #cfedb6; border-radius:0}
+@media (max-width:540px) {
+  .agent-menu {margin-left:0}
+  .agent-body {padding:12px; grid-template-columns:minmax(0,1fr)}
+  .agent-code {padding:10px; flex-wrap:wrap}
+  .agent-challenge .agent-heading {gap:6px; padding:0 8px}
+  #create {padding:12px}
+  #newGoal #defineGoal,#provider {padding:8px}
+}
+.agent-menu .manage-agents {display:flex; align-items:center; gap:9px; width:100%; min-height:42px;
+  margin:0; border:0; border-radius:0; border-top:1px solid var(--line); color:var(--slate);
+  padding:8px 11px 2px; font-size:13px; font-weight:500}
+.manage-agents svg:last-child {margin-left:auto}
+#workerAgents {margin:24px 0 0; border-block:1px solid var(--line); padding:16px 0}
+#workerAgents h3 {margin:4px 0 8px; font-size:18px}
+#workerAgents h3 span {font-size:13px; font-weight:450; color:var(--slate); letter-spacing:0}
+#workerAgents .agent-row {padding-inline:0; min-height:58px}
+#workerAgents [data-operation=logout] .agent-action {color:var(--slate)}
+#workerAgents .agent-challenge button {background:none}
+#workerAgents .agent-challenge .agent-heading, #workerAgents .agent-body {padding-inline:0}
+#workerAgents .agent-body {padding-bottom:0}

@@ -149,8 +149,9 @@ function workerPanel() {
   $("#workerInfo").innerHTML = `<div class="row">${identity(w)}${statusMark(w)}</div>
     <p>${w.running} of ${w.slots} slots in use</p>
     <h3>System metrics <small>${w.online ? "Live" : "Offline"}</small></h3>
-    ${metrics(w)}
-    <h3>Managed environments</h3>
+    ${metrics(w)}`;
+  showWorkerAgents(w);
+  $("#workerEnvs").innerHTML = `<h3>Managed environments</h3>
     ${envs.map(e => `<div class="row gate"><b>${escape(e.project)} · ${short(e.id)}</b>${toolName(e.agent)}</div>`).join("") || "<p>No active environments.</p>"}
     <div class="row gate"><span>${icon("shield")} Runtime</span><code title="${w.runtime}">${fingerprint(w)}</code></div>`;
   $("#workerControls").innerHTML = controls(w, false) + (w.status === "draining"

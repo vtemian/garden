@@ -15,6 +15,9 @@
   <script defer src="/goal.js"></script>
   <link rel="stylesheet" href="/definition.css">
   <script defer src="/definition.js"></script>
+  <script defer src="/signin.js"></script>
+  <script defer src="/agents.js"></script>
+  <link rel="stylesheet" href="/agents.css">
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -44,15 +47,20 @@
       <form id="create">
         <textarea id="intent" rows="2" required maxlength="400" aria-label="Goal"
           placeholder="Parcel demo · e.g. Charge 7 per item plus a flat fee of 3."></textarea>
-        <div class="row"><select id="provider" aria-label="Agent"></select>
-          <button class="primary">Define goal →</button></div>
+        <div class="row">
+          <button id="provider" type="button" aria-controls="agentMenu" aria-expanded="false">Choose agent</button>
+          <button id="defineGoal" class="primary" disabled>Define goal →</button>
+        </div>
       </form>
+      <div id="agentMenu" class="agent-menu" hidden></div>
     </div>
     <div id="work"></div>
   </main>
   <dialog id="worker" aria-label="Worker details">
     <button class="close" type="button" aria-label="Close">×</button>
     <div id="workerInfo"></div>
+    <div id="workerAgents" hidden></div>
+    <div id="workerEnvs"></div>
     <div id="workerControls"></div>
   </dialog>
   <dialog id="enroll">

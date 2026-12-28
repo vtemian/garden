@@ -42,16 +42,15 @@ Each daemon generates its own enrollment secret and independent runtime credenti
 
 Build `runtime/Dockerfile` on ARM64. It pins the native OpenAI Codex and Anthropic Claude Code executables. Both share the same image and one serialized build slot. Use the same `releases/<sha>` layout on the builder. Keep the public certificate in `runner/ca.pem` and a Python 3.12 Docker image ID in `runner/daemon.id`.
 
-Run these commands from the checked release on the Linux builder, as the service user. The login command requires an interactive terminal. Replace `both` with `codex` or `claude` to connect a single account or renew it later.
+Run these commands from the checked release on the Linux builder as the service user. The status command also creates the empty profile directories. After pairing, enable sign-in from Garden as described below.
 
 ```sh
 runner="$(cd ../../runner && pwd)"
 docker build --network=none --iidfile "$runner/native.id" -f runtime/Dockerfile runtime
-bash ops/agent-login.sh "$runner" both
 bash ops/agent-login.sh "$runner" both status
 ```
 
-Complete [Codex device sign-in](https://learn.chatgpt.com/docs/auth) and [Claude Code subscription sign-in](https://code.claude.com/docs/en/authentication) in the official flows. These trusted login containers have normal outbound connectivity and mount only their own private profile. Keep codes, tokens and credentials out of chat and source control. Use one operator-owned account per provider authorized for this project. Check usage and billing settings before running a goal. Never reuse another project's profile. Exclude `runner/profiles` from backups and use fresh sign-in after restore.
+Use one operator-owned account per provider authorized for this project. Check usage and billing settings before running a goal. Never reuse another project's profile. Exclude `runner/profiles` from backups and use fresh sign-in after restore. The private builder daemon can request model usage through the broker, so trust it with that permission.
 
 Use the full ID from `runner/native.id` for each entry of `runner/providers.json`. Omit a provider from both files if it should never run. Create both profile directories privately before installation, for example by running the status command above. Each profile is local to this builder and can be refreshed by its CLI.
 
@@ -79,6 +78,23 @@ Run `bash ops/install-builder.sh`. On a change of runtime ID or tools, first dra
 - The Git checkout runs in a fresh container with no network or credentials, up to three CPUs, 6 GiB RAM, 256 PIDs, a 180-second timeout and bounded temporary volumes. The host allows a single model response per checkout. A separate model container gets only the relevant profile, request and instructions. It has one CPU, 1 GiB RAM, no checkout and fixed TLS routes to the provider. The CLI profile is trusted and writable for login refresh. Neither the worker daemon nor the model container mounts the control database.
 - Codex uses `codex exec` with its native default model. Claude Code uses `claude -p --model opus` with a $0.25 per-turn CLI budget. Both use fresh turns with task tools disabled. The journal supplies conversation and repair context. CLI cost estimates are distinct from subscription billing. Missing costs appear as a dash. There is no local inference fallback.
 - To test actual access after sign-in, use an authorized sample goal with each agent. Inspect the provider, logs, proposal and independent evidence. Reject the proposal to preserve the sample branch. Never run this as an implicit CI check.
+
+### Agent sign-ins
+
+The private staging console can initiate sign-in for **one co-located builder**. After pairing, compare the worker ID, name, tools and image from `/api/compute` with the enrollment you approved. Bind that exact 24-character ID in the service user's private directory. Repeat after re-pairing. Removing `runner/signin.worker` disables the browser path but leaves existing accounts signed in.
+
+```sh
+umask 077
+printf '%s\n' "$verified_worker_id" > "$runner/signin.worker"
+```
+
+In **New goal → Choose agent** or **Compute → worker → Agent sign-ins**, click **Sign in**. Keep the tab open. When a CLI has signed in, the server checks its status and waits for a new operator poll before activating the temporary profile. The next worker heartbeat makes the agent selectable. An open draft never starts by itself.
+
+- **Codex** opens [OpenAI device sign-in](https://learn.chatgpt.com/docs/auth#login-on-headless-devices). Enable device authentication in your account or workspace. Enter only the code from your own just-started CLI on the official OpenAI page. Never share the code.
+- **Claude Code** opens [Anthropic's native sign-in flow](https://code.claude.com/docs/en/authentication). If prompted, paste the one-time response in the masked Claude Code prompt or type it and press Enter. It goes to that CLI's standard input. Never paste passwords, keys or session tokens. Follow [Anthropic's hosted CLI terms](https://code.claude.com/docs/en/legal-and-compliance). This is a private single-operator installation.
+- Use **Manage sign-ins** to open the worker panel. Finish active turns before signing out. Sign-out prevents new dispatches on that profile while the worker updates its status. A failed operation can require a fresh heartbeat or retry.
+
+Only the trusted browser, operator service and broker handle transient challenges. Keep this path private. Do not log request or response bodies. The POST requires the operator header, checks the worker binding and reaches a private Unix socket outside worker mounts. The login container uses provider-specific TLS routes and has no checkout. Sessions expire after ten minutes or 90 seconds without polling. A broker restart reaps a marked container and removes abandoned staging files. For separate builder hosts, run `bash ops/agent-login.sh "$runner" codex` or `claude` interactively on the builder. That terminal helper uses normal outbound networking.
 
 ### AMD64 KVM verifier
 

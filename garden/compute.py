@@ -2,11 +2,53 @@
 
 import json
 import re
+import socket
 from urllib.parse import parse_qs
 
 from garden import scheduler
 from garden.fleet import Fleet
 from garden.ledger import Conflict, journal
+
+
+def local_builder(root):
+    runner = root.parent / "runner"
+    try:
+        if (runner / "signin.sock").is_socket():
+            return (runner / "signin.worker").read_text().strip()
+    except OSError:
+        pass
+    return None
+
+
+def signin(root, tx, action, worker, provider, token, code=""):
+    # Never relay an arbitrary command, profile, host or URL. No session data in the journal.
+    if (action not in ("login", "logout", "poll", "cancel", "respond")
+            or not re.fullmatch("[0-9a-f]{32}", token)
+            or not isinstance(code, str) or len(code) > 1024
+            or (code and (action != "respond" or provider != "claude"))):
+        raise ValueError("Invalid sign-in request")
+    fleet = Fleet(tx)
+    target = next((w for w in fleet.public() if w["id"] == worker), None)
+    if (not target or target["role"] != "build" or provider not in target["tools"]
+            or not target["online"] or worker != local_builder(root)):
+        raise Conflict("Sign-in unavailable for this worker")
+    if action == "logout" and any(job["stage"] == "working" and job.get("worker") == worker
+                                  and job["provider"] == provider for job in tx.tasks.values()):
+        raise Conflict("Wait for this agent to finish before signing out.")
+    message = dict(action=action, worker=worker, runtime=target["runtime"],
+                   provider=provider, token=token, code=code)
+    try:
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(1)
+            sock.connect(str(root.parent / "runner" / "signin.sock"))
+            sock.sendall(json.dumps(message).encode() + b"\n")
+            with sock.makefile("rb") as stream:
+                reply = json.loads(stream.readline(4096))
+    except (OSError, ValueError):
+        raise Conflict("Sign-in service unavailable") from None
+    if action == "logout" and reply["state"] == "starting":
+        fleet.signing_out(worker, provider)
+    return reply
 
 
 def manage(root, tx, action, request=None, **args):
@@ -55,7 +97,9 @@ def view(root):
     with journal(root / "events.sqlite", write=False, create=False) as tx:
         workers = Fleet(tx).public()
         by_id = {w["id"]: w for w in workers}
+        local = local_builder(root)
         for w in workers:
+            w["signins"] = w["id"] == local and w["role"] == "build"
             w["running"] = 0
         environments = []
         now = tx.clock()

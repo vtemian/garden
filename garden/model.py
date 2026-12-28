@@ -56,6 +56,8 @@ def probe(provider, config):
     args = [*container(provider, config), config["image"], "timeout", "8", *native.status(provider)]
     result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, timeout=12)
+    if result.returncode not in (0, 1):
+        raise subprocess.SubprocessError("CLI status unavailable")
     return result.returncode == 0
 
 

@@ -46,6 +46,10 @@ class WebTest(unittest.TestCase):
             client.close()
 
     def test_operator_only_and_no_arbitrary_events(self):
+        self.assertEqual(self.request(path="/api/signin")[0], 404)
+        self.assertEqual(self.request({}, "/api/signin", Origin="https://other.example")[0], 403)
+        self.assertEqual(self.request({}, "/api/signin", **{"X-Garden": ""})[0], 403)
+        self.assertEqual(self.request({"action":"arbitrary"}, "/api/signin")[0], 400)
         self.assertEqual((self.root / "garden.sock").stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.request(Host="other.example")[0], 403)
         self.assertEqual(self.request({}, Origin="https://other.example")[0], 403)

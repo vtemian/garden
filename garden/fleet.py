@@ -40,6 +40,8 @@ class Fleet:
             self.db.execute("ALTER TABLE pulses ADD COLUMN metrics TEXT")
         if "ready" not in {row[1] for row in self.db.execute("PRAGMA table_info(pulses)")}:
             self.db.execute("ALTER TABLE pulses ADD COLUMN ready TEXT")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS signing_out (
+            worker TEXT, tool TEXT, until REAL, PRIMARY KEY(worker, tool))""")
         self.workers = {}
         for worker, data in self.db.execute("SELECT worker,data FROM fleet_events ORDER BY seq"):
             self.workers.setdefault(worker, {"id": worker}).update(json.loads(data))
@@ -116,15 +118,23 @@ class Fleet:
                 return worker
         raise Denied("Worker is not registered")
 
+    def signing_out(self, worker, tool):
+        # Fence stale heartbeats before releasing the dispatch transaction.
+        self.db.execute("INSERT OR REPLACE INTO signing_out VALUES(?,?,?)",
+                        (worker, tool, self.tx.clock() + 300))
+
     def heartbeat(self, worker, sample=None, ready=None):
         if ready is None:
             ready = ["zipci"] if worker["role"] == "verify" else []
         if not isinstance(ready, list) or any(t not in worker["tools"] for t in ready):
             raise Denied("Unregistered capability")
+        for tool in set(worker["tools"]) - set(ready):
+            self.db.execute("DELETE FROM signing_out WHERE worker=? AND tool=?", (worker["id"], tool))
         self.db.execute("INSERT OR REPLACE INTO pulses(worker,at,metrics,ready) VALUES(?,?,?,?)",
                         (worker["id"], self.tx.clock(), metrics.encode(sample), json.dumps(sorted(set(ready)))))
 
     def public(self):
+        blocked = set(self.db.execute("SELECT worker,tool FROM signing_out WHERE until>?", (self.tx.clock(),)))
         pulses = {key: (at, sample, ready) for key, at, sample, ready in
                   self.db.execute("SELECT worker,at,metrics,ready FROM pulses")}
         result = []
@@ -134,6 +144,7 @@ class Fleet:
             visible = {k: v for k, v in worker.items() if k not in ("identity", "enrollment")}
             last, sample, ready = pulses.get(worker["id"], (None, None, None))
             online = last is not None and self.tx.clock() - last < RENEW_SECONDS
+            tools = json.loads(ready) if online and ready else []
             result.append(dict(visible, last=last, metrics=json.loads(sample) if sample else None,
-                               online=online, ready=json.loads(ready) if online and ready else []))
+                               online=online, ready=[t for t in tools if (worker["id"], t) not in blocked]))
         return result
