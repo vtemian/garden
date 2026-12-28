@@ -127,7 +127,7 @@ class Journal:
                 self.record(task, "moved", "host", stage="stale", reason="Base changed during repair")
                 continue
             return self.record(task, "claimed", "host", stage="working", base=head,
-                               lease=uuid4().hex, expires=self.clock() + LEASE_SECONDS,
+                               lease=uuid4().hex, stamp=int(self.clock()), expires=self.clock() + LEASE_SECONDS,
                                attempts=state["attempts"] + 1)
         return None
 
