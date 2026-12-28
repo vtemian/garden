@@ -10,6 +10,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+from garden import definition
 from garden.repository import Repository
 
 CLI_LIMIT_MESSAGE_RE = re.compile(r"[^|\n]*(usage|rate) limit[^|\n]*\| resets \S+", re.IGNORECASE)
@@ -60,9 +61,10 @@ def claude_result(stdout, returncode):
     return message, dict(outcome=outcome, session=str(data.get("session_id", "")), cost=cost)
 
 
-def claude(prompt, cwd):
+def claude(prompt, cwd, instructions=INSTRUCTIONS):
     command = ["claude", "-p", prompt, "--output-format", "json", "--tools", "",
                "--max-budget-usd", "0.25", "--no-session-persistence"]
+    command.extend(["--system-prompt", instructions])
     result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=150)
     return claude_result(result.stdout, result.returncode)
 
@@ -79,11 +81,11 @@ def wait_for_model(server):
     raise RuntimeError("Model unavailable")
 
 
-def codex(prompt, cwd):
+def codex(prompt, cwd, instructions=INSTRUCTIONS):
     home = Path(os.environ["CODEX_HOME"])
     home.mkdir(exist_ok=True)
     (home / "config.toml").write_text(CONFIG)
-    Path("/tmp/instructions.md").write_text(INSTRUCTIONS)
+    Path("/tmp/instructions.md").write_text(instructions)
     launch = ["llama-server", "-m", "/model.gguf", "--host", "127.0.0.1", "--port", "8080",
               "-a", "qwen3", "-c", "8192", "-t", "3", "-tb", "3", "-np", "1", "-ngl", "0",
               "--threads-http", "2", "--reasoning", "off", "--temp", "0", "--seed", "42"]
@@ -125,7 +127,14 @@ def work(job):
     repo = Repository(Path.cwd() / "work")
     repo.checkout(job["snapshot"], job["base"])
     emit(checkout=dict(base=repo.head(), branch=repo.git("branch", "--show-current")))
-    output, usage = PROVIDERS[job["provider"]](prompt_for(job), repo.path)
+    provider = PROVIDERS[job["provider"]]
+    if job["goal"].get("draft"):
+        output, usage = provider(definition.prompt(job["goal"]), repo.path, definition.INSTRUCTIONS)
+        emit(usage=usage)
+        if usage["outcome"] == "ok":
+            emit(brainstorm=output[:1400])
+        return
+    output, usage = provider(prompt_for(job), repo.path)
     if usage["outcome"] != "ok":
         emit(usage=usage)
         return

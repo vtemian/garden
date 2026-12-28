@@ -79,6 +79,8 @@ def decode(lines, log, checkout=None):
             usage = usage_record(value)
         elif key == "question" and isinstance(value, str) and value.strip():
             result = {"question": redact_evidence(value)[:400]}
+        elif key == "brainstorm" and isinstance(value, str) and len(value) <= 1400:
+            result = {"brainstorm": redact_evidence(value)}
         elif key == "proposal" and isinstance(value, dict):
             result = {"proposal": value}
         else:
