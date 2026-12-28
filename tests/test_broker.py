@@ -1,4 +1,5 @@
 import json
+import os
 import socket
 import tempfile
 import threading
@@ -7,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from garden.broker import Broker, request
+from garden.worker import ready_tools
 
 
 class BrokerTest(unittest.TestCase):
@@ -72,3 +74,17 @@ class BrokerTest(unittest.TestCase):
                     stop.assert_called_once_with(leases[0])
                     self.assertNotEqual(*leases)
                     self.assertFalse(marker.exists())
+
+    def test_long_request_refreshes_broker_liveness_without_reopening_login(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            path = root / "build.sock"
+            cfg = dict(brokers=[str(path)], tools=["codex","claude"], runtime="abc")
+            with Broker(path, self.providers, root / "active") as server:
+                server.readiness.write_text(json.dumps(dict(codex="sha256:abc")))
+                os.utime(server.readiness, (0, 0))
+                self.assertEqual(ready_tools(cfg), [])
+                with patch("garden.model.authenticated") as check:
+                    server.keep_alive()
+                    check.assert_not_called()
+                self.assertEqual(ready_tools(cfg), ["codex"])

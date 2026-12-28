@@ -35,6 +35,7 @@ class Handler(socketserver.StreamRequestHandler):
     def connected(self):
         if select.select([self.connection], [], [], 0)[0]:
             raise ConnectionAbortedError("Build client disappeared or sent extra data")
+        self.server.keep_alive()
 
     def handle(self):
         try:
@@ -59,6 +60,7 @@ class Broker(socketserver.UnixStreamServer):
         self.providers = providers
         self.readiness = path.with_suffix(".ready")
         self.next_check = 0
+        self.next_touch = 0
         self.previous = {}
         if path.is_socket():
             path.unlink()
@@ -85,6 +87,13 @@ class Broker(socketserver.UnixStreamServer):
         tmp = self.readiness.with_suffix(".tmp")
         tmp.write_text(json.dumps(available))
         tmp.replace(self.readiness)
+
+    def keep_alive(self):
+        # This single-slot server cannot run service_actions while serving a turn.
+        # Keep the last local probes fresh without competing for the CLI profile lock.
+        if time.monotonic() >= self.next_touch and self.readiness.exists():
+            self.readiness.touch()
+            self.next_touch = time.monotonic() + 5
 
     def cleanup(self):
         if self.marker.exists():

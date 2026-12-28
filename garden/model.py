@@ -71,6 +71,7 @@ def call(config, lease, job, heartbeat):
     with locked(provider, config):
         if not probe(provider, config):
             return native.failure()
+        heartbeat()
         with egress.outbound(provider) as flags:
             name = "garden-model-" + lease
             argv = [*container(provider, config), "--name", name, "-i", *flags,

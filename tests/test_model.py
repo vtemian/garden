@@ -40,3 +40,12 @@ class ModelTest(unittest.TestCase):
             result = model.call(self.config, "lease", self.job, lambda: None)
         self.assertEqual(result, native.failure())
         routes.assert_not_called()
+
+    def test_disconnect_during_login_probe_does_not_start_a_model(self):
+        def disconnected():
+            raise ConnectionAbortedError()
+
+        with patch("garden.model.probe", return_value=True), patch("garden.egress.outbound") as routes:
+            with self.assertRaises(ConnectionAbortedError):
+                model.call(self.config, "lease", self.job, disconnected)
+        routes.assert_not_called()
