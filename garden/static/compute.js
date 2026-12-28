@@ -16,7 +16,7 @@ function meter(label, percent, text) {
     const color = j >= Math.round(percent * .36) ? "#dce6e1" : j >= 30 ? "#b96826" : "#227653";
     blocks += `<rect x="${5*j}" width="3.5" height="12" fill="${color}"/>`;
   }
-  return `<b>${label}</b><svg viewBox="0 0 180 12" aria-hidden="true">${blocks}</svg><span>${text}</span>`;
+  return `<b>${label}</b><svg viewBox="0 0 180 12" preserveAspectRatio="none" aria-hidden="true">${blocks}</svg><span>${text}</span>`;
 }
 
 function storage(label, [used,total]) {

@@ -23,6 +23,14 @@ test("busy, draining, paused and offline are distinct", () => {
   assert.doesNotMatch(metrics(worker), /NaN|undefined/);
 });
 
+test("segmented meters fill the same column at any viewport width", () => {
+  const {metrics} = setup();
+  const html = metrics({online:true, metrics:{ram:[2,4], cpu:42, cores:4, disk:[1,3], load:[2,3,4]}});
+  assert.equal(html.match(/preserveAspectRatio="none"/g).length, 3);
+  assert.equal(html.match(/<rect /g).length, 3*36);
+  assert.match(html, /2\.0 \/ 3\.0 \/ 4\.0/);
+});
+
 test("an out-of-order pairing lookup cannot authorize another daemon", async () => {
   const c = setup(), $ = c.$, pending = [];
   c.manageWorker = body => new Promise(resolve => pending.push({body, resolve}));
