@@ -6,11 +6,12 @@ import os
 import select
 import socketserver
 import subprocess
+import threading
 import time
 from pathlib import Path
 from uuid import uuid4
 
-from garden import model, sandbox
+from garden import model, sandbox, signin
 
 MAX_REQUEST = 2**20
 
@@ -111,6 +112,8 @@ if __name__ == "__main__":
     providers = json.loads((root / "providers.json").read_text())
     with (root / "broker.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with Broker(root / "broker" / "build.sock", providers, root / "active") as server:
+        with Broker(root / "broker" / "build.sock", providers, root / "active") as server, \
+                signin.Signins(root, providers) as logins:
             server.cleanup()
+            threading.Thread(target=logins.serve_forever, kwargs={"poll_interval": .1}, daemon=True).start()
             server.serve_forever()
