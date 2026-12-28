@@ -61,14 +61,12 @@ function bindDefinition(t) {
 function newGoal() {
   $("#intent").value = "";
   $("#create").dataset.request = crypto.randomUUID();
-  $("#provider").innerHTML = ["codex","claude"].map(p => {
-    const enabled = data.worker.providers.includes(p);
-    return `<option value="${p}" ${enabled ? "" : "disabled"}>${toolName(p)}${enabled ? "" : " · offline"}</option>`;
-  }).join("");
+  chosenAgent = data.worker.providers[0] || "";
+  toggleAgents(false);
   $("#create").onsubmit = event => {
     event.preventDefault();
     const intent = $("#intent").value.trim();
-    if (intent) send(event.target, {action:"define", intent, provider:$("#provider").value});
+    if (intent && agentAvailable()) send(event.target, {action:"define", intent, provider:chosenAgent});
   };
   requestAnimationFrame(() => $("#intent").focus());
 }

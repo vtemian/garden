@@ -26,6 +26,9 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/goal.js": ("goal.js", "text/javascript"),
           "/goal.css": ("goal.css", "text/css"),
           "/definition.js": ("definition.js", "text/javascript"),
+          "/signin.js": ("signin.js", "text/javascript"),
+          "/agents.js": ("agents.js", "text/javascript"),
+          "/agents.css": ("agents.css", "text/css"),
           "/definition.css": ("definition.css", "text/css"),
           "/history.js": ("history.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
