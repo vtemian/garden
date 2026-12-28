@@ -78,7 +78,15 @@ class Journal:
 
         if action in {"start", "define"}:
             task = uuid4().hex
+            target = args.pop("requested_builder", None)
             changes = self.start(**args) if action == "start" else definition.draft(**args)
+            if target is not None:
+                from garden.fleet import Fleet
+                if not any(w["id"] == target and w["role"] == "build" and w["status"] == "active"
+                           and w["project"] == changes["project"] and w["pool"] == "compute"
+                           and changes["provider"] in w["ready"] for w in Fleet(self).public()):
+                    raise Conflict("The selected agent is unavailable on this worker.")
+                changes["requested_builder"] = target
         else:
             task = args.pop("task")
             changes = self.decide(self.tasks[task], action, **args)
@@ -124,7 +132,7 @@ class Journal:
                     return None
                 self.interrupted(task, state["lease"], "Lease expired", expired=True)
         for task, state in self.tasks.items():
-            if state["stage"] not in {"queued", "repair"}:
+            if state["stage"] not in {"queued", "repair"} or state.get("requested_builder"):
                 continue
             if state.get("resume_after", 0) > self.clock():
                 continue

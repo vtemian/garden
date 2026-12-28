@@ -31,6 +31,10 @@ def release(tx, job, reason):
 
 def reap(tx, fleet):
     for job in tx.tasks.values():
+        target = job.get("requested_builder")
+        if target and job["stage"] in {"queued", "repair"} and fleet.workers[target]["status"] == "revoked":
+            tx.record(job["id"], "unavailable", "scheduler", stage="failed", reason="Selected worker revoked")
+            continue
         if job["stage"] != "working":
             continue
         owner = fleet.workers.get(job.get("worker"))
@@ -59,6 +63,8 @@ def claim(tx, worker, head, policies):
         if job["after"] and tx.tasks[job["after"]]["stage"] != "landed":
             continue
         verifying = job["stage"] == "checking"
+        if not verifying and job.get("requested_builder") not in (None, worker["id"]):
+            continue
         tool = "zipci" if verifying else job["provider"]
         if tool not in worker["tools"]:
             continue
