@@ -69,6 +69,41 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.request(dict(request="req-new1", action="start", unit=3, fee=8))[0], 503)
         self.assertFalse(path.exists())
 
+    def test_replay_is_bounded_and_details_are_scoped_to_one_goal(self):
+        with journal(self.root / "events.sqlite") as tx:
+            parent = tx.command("req-head", "start", unit=1, fee=8, note="private note")
+            for i in range(999):
+                last = tx.command(f"replay-{i}", "start", unit=i, fee=2, after=parent)
+            tx.record(parent, "claimed", "scheduler", stage="working", operation="build",
+                      lease="private token", worker="registered", worker_name="First")
+            tx.record(parent, "log", "worker", log="private log")
+        path = "/api/changes"
+        first = self.request(path=path)[1]
+        self.assertTrue(first["more"])
+        self.assertEqual(len(first["events"]), 512)
+        next_page = self.request(path=f"{path}?since={first['cursor']}")[1]
+        self.assertFalse(next_page["more"])
+        events = first["events"] + next_page["events"]
+        self.assertEqual([e["seq"] for e in events], list(range(1, 1002)))
+        self.assertEqual(events[999]["data"]["after"], parent)
+        self.assertEqual(events[-1]["data"]["worker_name"], "First")
+        self.assertNotIn("private", json.dumps(events))
+        self.assertEqual(next_page["cursor"], 1002)
+        self.assertEqual(self.request(path=path+"?since=1002")[1]["events"], [])
+        detail = self.request(path=f"{path}?goal={parent}")[1]
+        self.assertEqual([e["seq"] for e in detail["events"]], [1, 1001, 1002])
+        self.assertEqual(detail["events"][-1]["data"]["log"], "private log")
+        self.assertNotIn("private token", json.dumps(detail))
+        self.assertNotIn("private", json.dumps(self.request(path=f"{path}?goal={last}")))
+        with journal(self.root / "events.sqlite") as tx:
+            tx.record(parent, "interrupted", "scheduler", stage="queued")
+        update = self.request(path=path+"?since=1002")[1]
+        self.assertEqual(update["events"][0]["data"], {"stage": "queued"})
+        self.assertEqual(self.request(path=f"{path}?goal={last}&since=1002")[1]["cursor"], 1003)
+        self.assertTrue(self.request(path=path+"?since=1004")[1]["reset"])
+        for bad in ["since=-1", "goal=*", "since=1&since=2", "goal="]:
+            self.assertEqual(self.request(path=path+"?"+bad)[0], 400)
+
     def test_scoped_operator_commands_and_thousand_task_pagination(self):
         from garden.fleet import Fleet
         from garden.scheduler import claim

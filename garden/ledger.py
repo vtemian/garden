@@ -32,6 +32,8 @@ def journal(path, *, write=True, clock=time.time, create=True):
             seq INTEGER PRIMARY KEY, task TEXT NOT NULL, kind TEXT NOT NULL,
             actor TEXT NOT NULL, at REAL NOT NULL, data TEXT NOT NULL,
             request TEXT UNIQUE, body TEXT)""")
+        if write:
+            db.execute("CREATE INDEX IF NOT EXISTS task_events ON events(task,seq)")
         yield Journal(db, clock)
         db.commit()
     finally:

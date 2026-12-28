@@ -7,8 +7,10 @@ import re
 import socketserver
 import sqlite3
 import time
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from garden import compute
 from garden.ledger import Conflict, MAX_REPAIRS, MAX_TURNS, TURN_SECONDS, journal
@@ -23,17 +25,61 @@ def public(data):
     return {key: value for key, value in data.items() if key != "lease"}
 
 
-def snapshot(root):
+def status(root):
     pulse = root / "pulse.json"
     worker = json.loads(pulse.read_text()) if pulse.exists() else {"at": 0, "providers": []}
-    repo = Repository(root / "parcel.git")
+    return dict(revision=os.environ.get("GARDEN_REVISION", "development"),
+                online=time.time() - worker["at"] < 10, worker=worker,
+                budget=dict(turns=MAX_TURNS, seconds=TURN_SECONDS, repairs=MAX_REPAIRS))
+
+
+def snapshot(root):
     with journal(root / "events.sqlite", write=False, create=False) as tx:
         return dict(tasks=[public(task) for task in tx.tasks.values()],
                     events=[event | dict(data=public(event["data"])) for event in tx.events],
-                    project=dict(name="Parcel", branch="main", head=repo.head()),
-                    revision=os.environ.get("GARDEN_REVISION", "development"),
-                    online=time.time() - worker["at"] < 10, worker=worker,
-                    budget=dict(turns=MAX_TURNS, seconds=TURN_SECONDS, repairs=MAX_REPAIRS))
+                    project=dict(name="Parcel", branch="main", head=Repository(root / "parcel.git").head()),
+                    **status(root))
+
+
+def transition(data):
+    # Never include arbitrary event payloads in the system-wide replay.
+    fields = ("stage", "after", "project", "provider", "worker", "worker_name", "operation",
+              "run", "repairs", "attempts", "started", "expires", "question")
+    result = {key: data[key] for key in fields if key in data}
+    if "goal" in data:
+        result["goal"] = {key: data["goal"][key] for key in ("unit", "fee")}
+    return result
+
+
+def changes(root, query):
+    """Cursor over the immutable journal. Only one requested goal gets its full history."""
+    args = parse_qs(query, keep_blank_values=True, max_num_fields=2, strict_parsing=True)
+    if set(args) - {"since", "goal"} or any(len(v) != 1 for v in args.values()):
+        raise ValueError("Invalid parameters")
+    since = int(args.get("since", ["0"])[0])
+    goal = args.get("goal", [None])[0]
+    if since < 0 or (goal is not None and not re.fullmatch("[0-9a-f]{32}", goal)):
+        raise ValueError("Invalid cursor or goal")
+    uri = (root / "events.sqlite").resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.execute("BEGIN")
+        latest = db.execute("SELECT COALESCE(MAX(seq),0) FROM events").fetchone()[0]
+        cursor = 0 if since > latest else since
+        sql = "SELECT seq,task,kind,actor,at,data FROM events WHERE seq > ?"
+        params = (cursor,)
+        if goal:
+            sql += " AND task = ?"
+            params += (goal,)
+        rows = db.execute(sql + " ORDER BY seq LIMIT 512", params).fetchall()
+        events = []
+        for cursor, task, kind, actor, at, raw in rows:
+            data = (public if goal else transition)(json.loads(raw))
+            if data:
+                events.append(dict(seq=cursor, task=task, kind=kind, actor=actor, at=at, data=data))
+        if len(rows) < 512:
+            cursor = latest
+    return dict(events=events, cursor=cursor, more=cursor < latest, reset=since > latest,
+                now=time.time(), **status(root))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -72,11 +118,14 @@ class Handler(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if path == "/api/compute":
             return self.reply(200, compute.view(self.server.root))
-        if path == "/api/goals":
+        if path in {"/api/goals", "/api/changes"}:
             try:
-                return self.reply(200, compute.goals(self.server.root, query))
+                read = changes if path == "/api/changes" else compute.goals
+                return self.reply(200, read(self.server.root, query))
             except ValueError:
                 return self.reply(400, {"error": "Invalid filters"})
+            except sqlite3.OperationalError:
+                return self.reply(503, {"error": "Journal unavailable"})
         if self.path == "/api/events":
             return self.stream()
         if self.path in ASSETS and (STATIC / ASSETS[self.path][0]).is_file():
