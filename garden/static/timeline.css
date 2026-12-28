@@ -1,0 +1,45 @@
+#timeline {padding:0 34px; min-height:100dvh; display:flex; flex-direction:column; font-size:14px}
+#timeline > .row {height:76px; border-bottom:1px solid var(--line)}
+#timeline h2 {font-size:24px; font-weight:600; margin:0}
+#live {font-size:14px; color:var(--green); margin-left:14px; letter-spacing:normal}
+#timeline select {margin:0; width:auto; border:0; padding:6px; font-size:14px}
+#timeline code {font-size:13px; font-weight:400; margin-left:6px; letter-spacing:normal}
+#timeline a {text-decoration:none; color:inherit}
+#timeline a:hover {color:var(--green); text-decoration:underline}
+.needs {padding:20px 0; border-bottom:1px solid var(--line)}
+.attention {display:grid; grid-template-columns:22px 10% 27% 1fr 100px 100px; gap:10px; align-items:center; min-height:46px}
+.attention span {color:var(--slate); overflow-wrap:anywhere}
+.attention b {text-align:right; color:var(--green)}
+.lane {display:grid; grid-template-columns:17% minmax(0,1fr); margin:18px 0}
+.axis {margin:20px 0 12px}
+.lane h3 {display:block; margin:0}
+.lane p {margin:3px 0; overflow-wrap:anywhere}
+.lane p svg {width:20px; height:20px}
+.axis div {display:flex; justify-content:space-between}
+.axis code {margin:0!important}
+.runs {border-right:2px solid var(--green); background:repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 16.6667%); display:grid; gap:8px}
+.track {position:relative; display:flex; justify-content:space-between; align-items:center; height:35px; padding:0 10px; min-width:0}
+.track svg {position:absolute; inset:0; width:100%; height:100%; z-index:-1; fill:#fff2b7; stroke:var(--yellow)}
+.track rect {stroke:none}
+.track.past svg {fill:#e7f2eb; stroke:#568875}
+.track.stopped svg {fill:#ebeeee; stroke:#7b8f89}
+.track > span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.track span span {color:var(--slate); margin-right:6px}
+.track code {flex-shrink:0}
+.queue, #replay {border-top:1px solid var(--line); padding:22px 0 0}
+.queue > div {display:flex; flex-wrap:wrap; gap:10px; max-height:165px; overflow:auto}
+.queue a {background:#f0f4f2; border-radius:7px; padding:8px 12px}
+#replay {margin-top:auto; padding-bottom:12px}
+#pause {border-radius:50%; padding:6px}
+.scrub {position:relative}
+#wave svg {width:100%; height:36px}
+#seek {position:absolute; width:100%; height:100%; inset:0; margin:0; accent-color:var(--green); opacity:.37; cursor:ew-resize; padding:0}
+@media(max-width:1050px) {
+  #timeline {padding:0 16px}
+  .lane {grid-template-columns:100%; gap:8px}
+  .lane > div:first-child p {display:inline; margin-left:6px}
+  .attention {grid-template-columns:20px auto 1fr auto}
+  .attention code,.attention strong + span {display:none}
+  #timeline > .row {height:auto; padding:12px 0}
+  .axis code:nth-child(even),.track span span {display:none}
+}

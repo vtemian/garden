@@ -148,8 +148,18 @@ function render() {
   $("#new").disabled = !data.online || !data.worker.providers.length;
   $("#build").textContent = "Private staging · " + short(data.revision);
   const compute = location.hash === "#compute";
+  const all = !current && !compute;
+  $("#all").classList.toggle("active", all);
+  $("#timeline").hidden = !all;
+  $("header").hidden = $("#work").hidden = all;
   $("#computeLink").classList.toggle("active", compute);
   $("#branch").textContent = compute ? $("#zones").textContent : "main";
+  if (all) {
+    if (lastRender !== "all-"+overview.cursor) sidebar(data.tasks);
+    lastRender = "all-"+overview.cursor;
+    updateTimeline();
+    return;
+  }
   if (compute) {
     if (lastRender !== sampled) {
       sidebar(data.tasks);
@@ -169,6 +179,7 @@ $("#new").disabled = true;
 initNavigation();
 initEnrollment();
 initControls();
+initTimeline();
 window.onhashchange = refresh;
 setInterval(() => {
   if ($("#elapsed") && current?.stage === "working" && data.online) {
@@ -184,7 +195,7 @@ async function refresh() {
     const page = await overview.poll();
     await sampleFleet();
     const view = replay(overview.events);
-    const id = route === "compute" ? null : view.jobs.get(route)?.id || view.tasks.at(-1)?.id;
+    const id = view.jobs.get(route)?.id;
     if (id !== focusFeed?.goal) focusFeed = id ? new HistoryFeed(id) : null;
     if (focusFeed && focusFeed.cursor !== overview.cursor) await focusFeed.poll();
     if (location.hash.slice(1) !== route) return;

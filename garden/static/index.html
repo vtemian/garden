@@ -9,6 +9,8 @@
   <script defer src="/navigation.js"></script>
   <link rel="stylesheet" href="/compute.css">
   <script defer src="/compute.js"></script>
+  <link rel="stylesheet" href="/timeline.css">
+  <script defer src="/timeline.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -25,12 +27,13 @@
       <button id="search" aria-label="Find goal" data-icon="search"></button>
     </div>
     <input id="find" type="search" placeholder="Find a goal" aria-label="Search goals" hidden>
+    <a id="all" href="#all" data-icon="flow">All goals <span id="count"></span></a>
     <nav id="goals" aria-label="Goals"></nav>
     <a href="#compute" id="computeLink" data-icon="server">Compute<span id="zones"></span></a>
     <footer><span id="connection" role="status">Connecting…</span><small id="build"></small></footer>
-    <span id="count" hidden></span>
   </aside>
   <main>
+    <div id="timeline" hidden></div>
     <header><span>Project &nbsp; / &nbsp; <b>Parcel</b></span><code id="branch"></code></header>
     <div id="work"></div>
   </main>

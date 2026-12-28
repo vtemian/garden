@@ -55,3 +55,16 @@ test("long projects keep the selected goal visible when folded to eight titles",
   assert.match(elements["#goals"].innerHTML, /#goal415/);
   assert.doesNotMatch(elements["#goals"].innerHTML, /#goal414/);
 });
+
+test("timeline clips old runs and partitions the past without counting a future review", () => {
+  const context = {closed:new Set(["landed"])};
+  require("node:vm").runInNewContext(require("node:fs").readFileSync("garden/static/timeline.js","utf8"), context);
+  const review = context.partition(replay(events),5,8,"");
+  assert.equal(review.needs.length,1);
+  assert.equal(review.tracks.length,2);
+  const past = context.partition(replay(events,7),1,7,"zipci");
+  assert.equal(past.needs.length,0);
+  assert.equal(past.tracks.length,1);
+  assert.equal(past.tracks[0].end,undefined);
+  assert.equal(context.partition(replay(events,4),1,4,"").queue.length,1);
+});
