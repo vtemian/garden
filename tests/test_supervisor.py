@@ -1,5 +1,6 @@
 import os
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -15,6 +16,9 @@ class SupervisorTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
         self.worker = Supervisor(root, {"codex": dict(image="test", description="test only")})
+        running = patch("garden.sandbox.running_turns", return_value=set())
+        self.running = running.start()
+        self.addCleanup(running.stop)
         self.worker.recover()
         with journal(self.worker.db) as tx:
             self.task = tx.command("req-start", "start", unit=3, fee=8)
@@ -22,6 +26,7 @@ class SupervisorTest(unittest.TestCase):
     def test_interrupted_lease_is_reclaimed_before_deadline_under_exclusive_lock(self):
         with journal(self.worker.db) as tx:
             old = tx.claim(self.worker.repo.head(), ["codex"])
+        self.running.return_value = {"garden-turn-" + old["lease"]}
         with patch("garden.sandbox.stop") as stop:
             self.worker.recover()
             stop.assert_called_once_with(old["lease"])
@@ -79,3 +84,26 @@ class SupervisorTest(unittest.TestCase):
         self.worker.step()
         with journal(self.worker.db) as tx:
             self.assertEqual(tx.tasks[self.task]["stage"], "review", tx.events)
+
+    def test_only_own_revoked_sandbox_is_removed_on_restart(self):
+        with journal(self.worker.db) as tx:
+            job = tx.claim(self.worker.repo.head(), ["codex"])
+            tx.command("req-cancel", "cancel", task=self.task, version=job["version"])
+        self.running.return_value = {"garden-turn-" + job["lease"], "garden-turn-unrelated"}
+        with patch("garden.sandbox.stop") as stop:
+            self.worker.recover()
+            stop.assert_called_once_with(job["lease"])
+        with journal(self.worker.db) as tx:
+            self.assertEqual(tx.tasks[self.task]["stage"], "cancelled")
+
+    def test_lost_main_is_never_reseeded_under_an_existing_journal(self):
+        self.worker.repo.git("update-ref", "-d", "refs/heads/main")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.worker.recover()
+        self.assertEqual(self.worker.repo.git("for-each-ref", "refs/heads/main"), "")
+
+    def test_missing_journal_requires_restore(self):
+        self.worker.db.unlink()
+        with self.assertRaises(RuntimeError):
+            self.worker.recover()
+        self.assertFalse(self.worker.db.exists())

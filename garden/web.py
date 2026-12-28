@@ -26,7 +26,7 @@ def snapshot(root):
     pulse = root / "pulse.json"
     worker = json.loads(pulse.read_text()) if pulse.exists() else {"at": 0, "providers": []}
     repo = Repository(root / "parcel.git")
-    with journal(root / "events.sqlite", write=False) as tx:
+    with journal(root / "events.sqlite", write=False, create=False) as tx:
         return dict(tasks=[public(task) for task in tx.tasks.values()],
                     events=[event | dict(data=public(event["data"])) for event in tx.events],
                     project=dict(name="Parcel", branch="main", head=repo.head()),
@@ -105,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 4096 or "Transfer-Encoding" in self.headers:
                 raise ValueError("Invalid size")
             body = json.loads(self.rfile.read(size))
-            with journal(self.server.root / "events.sqlite") as tx:
+            with journal(self.server.root / "events.sqlite", create=False) as tx:
                 task = tx.command(**body)
         except sqlite3.OperationalError:
             return self.reply(503, {"error": "Journal unavailable. Retry with the same request ID."})

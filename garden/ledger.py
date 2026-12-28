@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 import time
+from pathlib import Path
 from contextlib import contextmanager
 from uuid import uuid4
 
@@ -19,8 +20,9 @@ class Conflict(ValueError):
 
 
 @contextmanager
-def journal(path, *, write=True, clock=time.time):
-    db = sqlite3.connect(path, isolation_level=None, timeout=10)
+def journal(path, *, write=True, clock=time.time, create=True):
+    uri = Path(path).resolve().as_uri() + ("?mode=rwc" if create else "?mode=rw")
+    db = sqlite3.connect(uri, uri=True, isolation_level=None, timeout=10)
     try:
         # Audit readers can outlive a dispatch or approval.
         db.execute("PRAGMA journal_mode=WAL")

@@ -111,8 +111,18 @@ def stream(process, heartbeat):
     raise TimeoutError("Turn exceeded deadline")
 
 
+def running_turns():
+    result = subprocess.run(["docker", "ps", "-a", "--filter", "name=^/garden-turn-",
+                             "--format", "{{.Names}}"], timeout=8, capture_output=True,
+                            text=True, check=True)
+    return set(result.stdout.splitlines())
+
+
 def stop(lease):
-    subprocess.run(["docker", "rm", "-f", container_name(lease)], timeout=8, capture_output=True)
+    name = container_name(lease)
+    result = subprocess.run(["docker", "rm", "-f", name], timeout=8, capture_output=True)
+    if result.returncode and name in running_turns():
+        raise RuntimeError("Could not stop the previous turn")
 
 
 def execute(config, lease, payload, heartbeat, log):

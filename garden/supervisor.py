@@ -56,18 +56,28 @@ class Supervisor:
         self.providers = providers
 
     def recover(self):
-        self.repo.initialize()
+        if self.repo.path.exists() and not self.db.exists():
+            raise RuntimeError("Missing journal. Restore the matching backup.")
         with journal(self.db) as tx:
+            if tx.events:
+                self.repo.head()  # Never reseed a missing ref under an existing journal.
+            else:
+                self.repo.initialize()
+            leases = {e["data"]["lease"] for e in tx.events if e["kind"] == "claimed"}
+            if leases:
+                running = sandbox.running_turns()
+                for lease in leases:
+                    if sandbox.container_name(lease) in running:
+                        sandbox.stop(lease)
             for task, job in tx.tasks.items():
                 if job["stage"] == "working":
-                    sandbox.stop(job["lease"])
                     tx.interrupted(task, job["lease"], "Supervisor restarted",
                                    expired=tx.clock() >= job["expires"])
             reconcile(tx, self.repo)
 
     def step(self):
         pulse(self.root, self.providers)
-        with journal(self.db) as tx:
+        with journal(self.db, create=False) as tx:
             reconcile(tx, self.repo)
             job = tx.claim(self.repo.head(), self.providers)
             if job is None:
@@ -82,7 +92,7 @@ class Supervisor:
         except Conflict:
             pass  # The host revoked this lease. No subsequent result is authoritative.
         except (ValueError, RecursionError, RuntimeError, subprocess.SubprocessError, OSError) as exc:
-            with journal(self.db) as tx:
+            with journal(self.db, create=False) as tx:
                 try:
                     tx.require(task, lease)
                 except Conflict:
@@ -98,17 +108,17 @@ class Supervisor:
 
         def heartbeat():
             pulse(self.root, self.providers)
-            with journal(self.db, write=False) as tx:
+            with journal(self.db, write=False, create=False) as tx:
                 tx.require(task, lease)
 
         def log(message):
-            with journal(self.db) as tx:
+            with journal(self.db, create=False) as tx:
                 tx.require(task, lease)
                 tx.record(task, "log", "worker", log=message)
 
         payload = payload_for(job, self.repo)
         usage, result = sandbox.execute(config, lease, payload, heartbeat, log)
-        with journal(self.db) as tx:
+        with journal(self.db, create=False) as tx:
             accept(tx, self.repo, task, lease, usage, result)
 
     def serve(self):

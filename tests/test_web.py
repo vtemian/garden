@@ -17,6 +17,8 @@ class WebTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         Repository(self.root / "parcel.git").initialize()
+        with journal(self.root / "events.sqlite"):
+            pass
         server = Server(self.root)
         threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(server.server_close)
@@ -60,3 +62,9 @@ class WebTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn(lease, json.dumps(state))
         self.assertEqual(len(state["tasks"]), 1)
+
+    def test_operator_cannot_silently_create_a_missing_journal(self):
+        path = self.root / "events.sqlite"
+        path.unlink()
+        self.assertEqual(self.request(dict(request="req-new1", action="start", unit=3, fee=8))[0], 503)
+        self.assertFalse(path.exists())
