@@ -1,4 +1,4 @@
-"""One trusted dispatch and landing loop per staging project."""
+"""Shared turn handling and a standalone harness for isolated adapter tests."""
 
 import fcntl
 import json
@@ -59,6 +59,8 @@ class Supervisor:
         if self.repo.path.exists() and not self.db.exists():
             raise RuntimeError("Missing journal. Restore the matching backup.")
         with journal(self.db) as tx:
+            if tx.db.execute("SELECT 1 FROM sqlite_master WHERE name='fleet_events'").fetchone():
+                raise RuntimeError("Registered workers require garden.control")
             if tx.events:
                 self.repo.head()  # Never reseed a missing ref under an existing journal.
             else:

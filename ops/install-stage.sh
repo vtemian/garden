@@ -6,10 +6,14 @@ revision=${PWD##*/}
 root=$(dirname "$(dirname "$PWD")")
 name=${root##*/}
 [[ $revision =~ ^[0-9a-f]{40}$ && $name =~ ^garden-[a-z0-9-]+$ && $PWD == "$root/releases/$revision" ]]
-[[ $root =~ ^/[A-Za-z0-9./_-]+$ && -f $root/state/providers.json && -f garden/web.py ]]
+[[ $root =~ ^/[A-Za-z0-9./_-]+$ && -f $root/edge/config.json && -f garden/web.py ]]
+python3 -B -m garden.release
+mkdir -p "$root/state"
 units="$HOME/.config/systemd/user"
 mkdir -p "$units"
 for component in supervisor web; do
+    entry=$component
+    if [[ $component == supervisor ]]; then entry=control; fi
     target="$units/$name-$component.service"
     if [[ -e "$target" || -L "$target" ]]; then
         grep -Fxq "Environment=GARDEN_HOME=$root/state" "$target" || exit 1
@@ -22,7 +26,7 @@ Description=Garden staging $component
 WorkingDirectory=$PWD
 Environment=GARDEN_HOME=$root/state
 Environment=GARDEN_REVISION=$revision
-ExecStart=/usr/bin/python3 -B -m garden.$component
+ExecStart=/usr/bin/python3 -B -m garden.$entry
 UMask=0077
 Restart=always
 RestartSec=2
@@ -43,9 +47,14 @@ for component in supervisor web; do
 done
 for _ in {1..20}; do
     if curl --silent --fail --unix-socket "$root/state/garden.sock" http://localhost/api/state |
-        python3 -c 'import json,sys
+        python3 -c 'import json,sys,ssl,socket,pathlib
 data=json.load(sys.stdin)
-sys.exit(0 if data["online"] and data["revision"] == data["worker"]["revision"] == sys.argv[1] else 1)' "$revision" 2>/dev/null
+edge=pathlib.Path("../../edge")
+cfg=json.loads((edge/"config.json").read_text())
+ctx=ssl.create_default_context(cafile=str(edge/"server.pem"))
+with socket.create_connection((cfg["address"],cfg["port"]), timeout=2) as raw:
+    with ctx.wrap_socket(raw, server_hostname=cfg["address"]):
+        sys.exit(0 if data["online"] and data["revision"] == data["worker"]["revision"] == sys.argv[1] else 1)' "$revision" 2>/dev/null
     then
         echo "Serving $revision on $root/state/garden.sock"
         exit 0

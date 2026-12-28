@@ -35,6 +35,13 @@ class SupervisorTest(unittest.TestCase):
             self.assertNotEqual(new["lease"], old["lease"])
             self.assertEqual(new["infra"], 1)
 
+    def test_local_harness_rejects_a_fleet_journal(self):
+        from garden.fleet import Fleet
+        with journal(self.worker.db) as tx:
+            Fleet(tx)
+        with self.assertRaisesRegex(RuntimeError, "garden.control"):
+            self.worker.recover()
+
     def test_real_git_repair_replays_independent_evidence(self):
         def run(config, lease, payload, heartbeat, log):
             heartbeat()
