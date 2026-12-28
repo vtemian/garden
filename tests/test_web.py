@@ -34,7 +34,12 @@ class WebTest(unittest.TestCase):
                 client.request("GET", path or "/api/state", headers=headers)
             else:
                 defaults = {"X-Garden": "operator", "Content-Type": "application/json"}
-                client.request("POST", path or "/api/command", json.dumps(data), defaults | headers)
+                try:
+                    client.request("POST", path or "/api/command", json.dumps(data), defaults | headers)
+                except BrokenPipeError:
+                    # The server can reject the headers before the body is sent.
+                    # Still require a complete response with the expected status.
+                    pass
             response = client.getresponse()
             return response.status, json.loads(response.read())
         finally:
