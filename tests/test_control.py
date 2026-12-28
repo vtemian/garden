@@ -17,10 +17,10 @@ class ControlTest(unittest.TestCase):
         gate = "a"*64
         self.api = Control(Path(folder.name), {"parcel": dict(quota=2, pool="compute", profile=gate)})
         self.api.initialize()
-        self.rpc = self.api.rpc
+        self.scopes = {}
         for key, tools, name in [(BUILD, ["codex"], "build"), (VERIFY, ["zipci"], "verify")]:
-            code = self.rpc("announce", key, enrollment="f"*63+key[0], arch="amd64",
-                            tools=tools, slots=1, runtime=gate)
+            self.scopes[key] = dict(arch="amd64", tools=tools, slots=1, runtime=gate)
+            code = self.rpc("announce", key, enrollment="f"*63+key[0], **self.scopes[key])
             with self.assertRaises(Denied):
                 self.rpc("claim", key)
             with journal(self.api.db) as tx:
@@ -29,6 +29,25 @@ class ControlTest(unittest.TestCase):
             self.rpc("heartbeat", key)
         with journal(self.api.db) as tx:
             self.task = tx.command("req-start", "start", unit=3, fee=8)
+
+    def rpc(self, action, key, **data):
+        if action in {"heartbeat", "claim"}:
+            data["scope"] = self.scopes[key]
+        return self.api.rpc(action, key, **data)
+
+    def test_control_cannot_start_in_deterministic_only_mode(self):
+        for profile in (None, "", "wrong", "g"*64):
+            with self.assertRaisesRegex(ValueError, "ZipCI"):
+                Control(self.api.root, {"parcel": dict(quota=2, pool="compute", profile=profile)})
+
+    def test_scope_drift_requires_new_enrollment(self):
+        for action in ("heartbeat", "claim"):
+            for change in (None, dict(arch="arm64"), dict(tools=["claude"]), dict(slots=2),
+                           dict(runtime="b"*64)):
+                scope = self.scopes[BUILD] | change if change else None
+                with self.assertRaises(Conflict):
+                    self.api.rpc(action, BUILD, scope=scope)
+        self.assertEqual(self.rpc("claim", BUILD)["task"], self.task)
 
     def test_death_recovery_including_late_completion_and_new_control_process(self):
         old = self.rpc("claim", BUILD)

@@ -118,6 +118,7 @@ def serve(config, keys):
     slots = 1 if "zipci" in config else len(set(config["brokers"]))
     if platform.system() != "Linux" or not 1 <= slots <= MAX_SLOTS:
         raise ValueError("Expected bounded Linux capacity")
+    scope = dict(slots=slots, arch=arch, tools=sorted(set(config["tools"])), runtime=config["runtime"])
     rpc = Client(config, keys["credential"])
     sampler = metrics.Sampler(config["data"])
     code = None
@@ -130,10 +131,9 @@ def serve(config, keys):
                         del active[slot]
                         future.result()
                 try:
-                    status = rpc("heartbeat", metrics=sampler.sample())
+                    status = rpc("heartbeat", scope=scope, metrics=sampler.sample())
                 except Denied:
-                    pending = rpc("announce", enrollment=keys["enrollment"], slots=slots,
-                                  arch=arch, tools=config["tools"], runtime=config["runtime"])
+                    pending = rpc("announce", enrollment=keys["enrollment"], **scope)
                     if pending != code:
                         print("Garden pairing code", pending, flush=True)
                         code = pending
@@ -142,7 +142,7 @@ def serve(config, keys):
                         for slot in range(slots):
                             if slot in active:
                                 continue
-                            job = rpc("claim")
+                            job = rpc("claim", scope=scope)
                             if job is None:
                                 break
                             print("Claimed", job["task"], job["operation"], flush=True)

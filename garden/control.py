@@ -4,6 +4,7 @@ import fcntl
 import ipaddress
 import json
 import os
+import re
 import ssl
 import threading
 import time
@@ -18,6 +19,10 @@ from garden.repository import Repository
 
 class Control:
     def __init__(self, root, policies):
+        for policy in policies.values():
+            profile = policy.get("profile")
+            if not isinstance(profile, str) or not re.fullmatch("[0-9a-f]{64}", profile):
+                raise ValueError("An approved ZipCI profile is required for every project")
         self.root, self.policies = root, policies
         self.db = root / "events.sqlite"
         self.repo = Repository(root / "parcel.git")
@@ -51,6 +56,10 @@ class Control:
             if action == "announce":
                 return fleet.announce(credential=credential, **data)
             worker = fleet.authenticate(credential)
+            if action in {"heartbeat", "claim"}:
+                scope = {k: worker[k] for k in ("arch", "tools", "slots", "runtime")}
+                if data.get("scope") != scope:
+                    raise Conflict("Changed capabilities require new enrollment")
             if action == "heartbeat":
                 fleet.heartbeat(worker, data.get("metrics"))
                 return worker["status"]
