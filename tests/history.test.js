@@ -1,0 +1,43 @@
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const {replay, phase, outcome, HistoryFeed} = require("../garden/static/history.js");
+
+const events = [
+  {stage:"queued", provider:"codex"},
+  {stage:"working", operation:"build", worker:"a", expires:30},
+  {expires:40},
+  {stage:"queued"},
+  {stage:"working", operation:"build", worker:"b"},
+  {stage:"checking"},
+  {stage:"working", operation:"verify", worker:"c"},
+  {stage:"review"}
+].map((data, i) => ({task:"job", seq:i+1, at:i+1, data}));
+
+test("one goal keeps distinct assignments through recovery and independent verification", () => {
+  const {tasks, runs} = replay(events);
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].version, 8);
+  assert.deepEqual(runs.map(r => [r.zone, r.tool, r.start, r.end]), [
+    ["a", "codex", 2, 4], ["b", "codex", 5, 6], ["c", "zipci", 7, 8]
+  ]);
+  assert.equal(runs[0].expires, 40);
+  assert.equal(replay(events, 3).runs[0].end, undefined);
+  assert.equal(phase(replay(events, 7).tasks[0]), "checking");
+  assert.equal(outcome({results:{ZipCI:null}, passed:false}), "Pending");
+});
+
+test("reconnect follows the server cursor across filtered events and shorter restores", async t => {
+  const feed = new HistoryFeed("goal");
+  const pages = [{events, cursor:8, more:true}, {events:[], cursor:14},
+    {events:events.slice(0, 1), reset:true, cursor:1}];
+  const urls = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    urls.push(url);
+    return {ok:true, json:async () => pages.shift()};
+  });
+  await feed.poll();
+  assert.equal(feed.cursor, 14);
+  await feed.poll();
+  assert.equal(feed.events.length, 1);
+  assert.equal(urls[2], "/api/changes?since=14&goal=goal");
+});

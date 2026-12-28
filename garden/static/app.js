@@ -5,12 +5,13 @@ const short = sha => sha?.slice(0, 8) || "—";
 const when = t => new Date(t * 1000).toLocaleTimeString([], {hour12: false});
 const title = t => `${t.goal.unit} per item + ${t.goal.fee} fee`;
 const labels = {working: "Building", repair: "Repair", waiting: "Question", review: "Review",
-  queued: "Queued", landed: "Landed", landing: "Landing", stale: "Outdated",
+  queued: "Queued", checking: "Verifying", landed: "Landed", landing: "Landing", stale: "Outdated",
   failed: "Failed", rejected: "Rejected", cancelled: "Cancelled"};
 const commands = {approve: "Approve & land", reject: "Reject", retry: "Retry", answer: "Answer", cancel: "Cancel"};
 const badge = stage => `<span class="badge ${stage}">${labels[stage]}</span>`;
 let data, current, decision, lastRender, busy;
-const selected = () => data.tasks.find(t => t.id === location.hash.slice(1)) || data.tasks.at(-1);
+const overview = new HistoryFeed();
+let focusFeed, refreshing = false;
 
 async function send(form, body) {
   if (busy) return;
@@ -93,9 +94,9 @@ function graph(t) {
 
 function detail(t, events) {
   const actions = {review: ["reject", "approve"], waiting: ["cancel", "answer"], queued: ["cancel"],
-    repair: ["cancel"], working: ["cancel"], landed: [], landing: []}[t.stage] || ["retry"];
+    repair: ["cancel"], checking: ["cancel"], working: ["cancel"], landed: [], landing: []}[t.stage] || ["retry"];
   const flow = ["Queued", "Build", "Verify", "Review", "Land"];
-  const position = {queued:0, working:1, repair:1, waiting:1, review:3, landing:4, landed:5}[t.stage];
+  const position = {queued:0, working:1, repair:1, waiting:1, checking:2, review:3, landing:4, landed:5}[phase(t)];
   const parent = data.tasks.find(item => item.id === t.after);
   const links = parent ? `<a href="#${parent.id}">${short(parent.id)} · ${labels[parent.stage]}</a> → ` : "";
   const usage = events.flatMap(e => e.data.usage ? [e.data.usage] : []);
@@ -103,7 +104,7 @@ function detail(t, events) {
   const log = events.slice().reverse().map(e => {
     const d = e.data;
     const message = d.log || d.question || d.answer || d.runtime || d.landed?.slice(0,8) ||
-      (d.proof && `${d.proof.passed ? "Passed" : "Failed"} · ${short(d.candidate)}${d.reason ? " · " + d.reason : ""}`) ||
+      (d.proof && `${outcome(d.proof)} · ${short(d.candidate)}${d.reason ? " · " + d.reason : ""}`) ||
       d.reason ||
       (d.usage && `${d.usage.outcome} · ${d.usage.tokens ?? "—"} tokens`) ||
       (d.stage === e.kind ? "" : d.stage);
@@ -111,7 +112,7 @@ function detail(t, events) {
     const artifact = d.proof ? `<details><summary>Inspect attempt</summary><pre>${escape(d.diff)}\n${escape(JSON.stringify(d.proof,null,2))}</pre></details>` : "";
     return `<li><small>${when(e.at)} · ${e.actor}</small><b>${name}</b> ${escape(message)}${artifact}</li>`;
   }).join("");
-  return `<div class="case"><div class="row"><small>${links}GOAL / ${short(t.id)}</small>${badge(t.stage)}</div>
+  return `<div class="case"><div class="row"><small>${links}GOAL / ${short(t.id)}</small>${badge(phase(t))}</div>
     <h1>${title(t)}</h1>
     <div class="row"><span>${escape(t.runtime || t.provider)} · Run ${t.run}</span>
     <div>${actions.map(a => `<button data-action="${a}" class="${["approve","answer","retry"].includes(a) ? "primary" : ""}">${commands[a]}</button>`).join("")}</div></div>
@@ -137,18 +138,17 @@ function evidence(t) {
   const diff = t.diff.split("\n").slice(5).map(line =>
     `<span class="${line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : ""}">${escape(line)}</span>`).join("");
   return `<code>${short(t.base)} → ${t.candidate}</code><pre class="diff">${diff}</pre>
-    <h3>${t.stage === "stale" ? "Expired verdict" : "Verification"} <small>Deterministic sample</small></h3>
-    ${Object.entries(p.results).map(([name, ok]) => `<div class="row gate">${escape(name)}<b class="${ok ? "pass" : "fail"}">${ok ? "✓ Passed" : "× Failed"}</b></div>`).join("")}
+    <h3>${t.stage === "stale" ? "Expired verdict" : "Verification"} <small>${escape(p.adapter)}</small></h3>
+    ${Object.entries(p.results).map(([name, ok]) => `<div class="row gate">${escape(name)}<b class="${ok ? "pass" : ok === null ? "" : "fail"}">${ok ? "✓ Passed" : ok === null ? "Pending" : "× Failed"}</b></div>`).join("")}
     <details><summary>Verdict · ${short(p.id)}</summary><pre>${escape(JSON.stringify(p,null,2))}</pre></details>`;
 }
 
 function render() {
-  current = selected();
-  $("#connection").textContent = data.online ? "●  Worker online" : "○  Worker offline";
-  $("#new").disabled = !data.online;
+  $("#connection").textContent = data.online ? "●  Connected" : "○  Scheduler offline";
+  $("#new").disabled = !data.online || !data.worker.providers.length;
   $("#build").textContent = "Private staging · " + short(data.revision);
-  $("#branch").textContent = "main / " + short(data.project.head);
-  const key = current?.id + "/" + data.events.length;
+  $("#branch").textContent = "main";
+  const key = current?.id + "/" + current?.version + "/" + overview.cursor;
   if (key === lastRender) return;
   lastRender = key;
   $("#count").textContent = data.tasks.length;
@@ -158,12 +158,36 @@ function render() {
     '<div class="case"><h1>Parcel pricing</h1><p>Start a goal to update the Python sample. You review the diff before it lands.</p></div>';
 }
 $("#new").disabled = true;
-window.onhashchange = () => data && render();
+window.onhashchange = refresh;
 setInterval(() => {
   if ($("#elapsed") && current?.stage === "working" && data.online) {
     $("#elapsed").textContent = Math.max(0, Math.round(Date.now()/1000 - current.stamp)) + "s this turn";
   }
 }, 1000);
-const stream = new EventSource("/api/events");
-stream.onmessage = event => { data = JSON.parse(event.data); render(); };
-stream.onerror = () => { $("#new").disabled = true; $("#connection").textContent = "Reconnecting…"; };
+
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  const route = location.hash.slice(1);
+  try {
+    const page = await overview.poll();
+    const view = replay(overview.events);
+    const id = view.jobs.get(route)?.id || view.tasks.at(-1)?.id;
+    if (id !== focusFeed?.goal) focusFeed = id ? new HistoryFeed(id) : null;
+    if (focusFeed && focusFeed.cursor !== overview.cursor) await focusFeed.poll();
+    if (location.hash.slice(1) !== route) return;
+    const events = focusFeed?.events || [];
+    current = replay(events).jobs.get(id);
+    data = {...page, ...view, events};
+    render();
+  } catch (error) {
+    $("#new").disabled = true;
+    $("#connection").textContent = "Reconnecting…";
+    console.error(error);
+  } finally {
+    refreshing = false;
+    if (location.hash.slice(1) !== route) refresh();
+  }
+}
+setInterval(refresh, 1500);
+refresh();
