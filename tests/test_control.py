@@ -26,7 +26,7 @@ class ControlTest(unittest.TestCase):
             with journal(self.api.db) as tx:
                 fleet = Fleet(tx)
                 fleet.register(code, name, fleet.lookup(code))
-            self.rpc("heartbeat", key)
+            self.rpc("heartbeat", key, ready=tools)
         with journal(self.api.db) as tx:
             self.task = tx.command("req-start", "start", unit=3, fee=8)
 
@@ -39,6 +39,32 @@ class ControlTest(unittest.TestCase):
         for profile in (None, "", "wrong", "g"*64):
             with self.assertRaisesRegex(ValueError, "ZipCI"):
                 Control(self.api.root, {"parcel": dict(quota=2, pool="compute", profile=profile)})
+
+    def test_signed_out_or_expired_workers_are_ineligible_without_losing_pairing(self):
+        self.rpc("heartbeat", BUILD)
+        self.api.tick()
+        from garden.web import status
+        self.assertEqual(status(self.api.root)["worker"]["providers"], [])
+        self.assertIsNone(self.rpc("claim", BUILD))
+        with self.assertRaises(Denied):
+            self.rpc("heartbeat", BUILD, ready=["claude"])
+        self.rpc("heartbeat", BUILD, ready=["codex"])
+        with journal(self.api.db) as tx:
+            tx.db.execute("UPDATE pulses SET at=0")
+        self.assertIsNone(self.rpc("claim", BUILD))
+        self.rpc("heartbeat", BUILD, ready=["codex"])
+        self.assertEqual(self.rpc("claim", BUILD)["task"], self.task)
+
+    def test_only_the_signed_in_agent_on_a_shared_builder_can_claim(self):
+        key = "c"*64
+        self.scopes[key] = dict(self.scopes[BUILD], tools=["claude","codex"])
+        code = self.rpc("announce", key, enrollment="d"*64, **self.scopes[key])
+        with journal(self.api.db) as tx:
+            fleet = Fleet(tx)
+            fleet.register(code, "both", fleet.lookup(code))
+            other = tx.command("req-other", "define", intent="set unit to 3", provider="claude")
+        self.rpc("heartbeat", key, ready=["claude"])
+        self.assertEqual(self.rpc("claim", key)["task"], other)
 
     def test_scope_drift_requires_new_enrollment(self):
         for action in ("heartbeat", "claim"):
