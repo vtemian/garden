@@ -7,7 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from garden import sandbox
+from garden import definition, sandbox
 from garden.ledger import Conflict, journal
 from garden.repository import Repository
 from garden.verifier import inspect_proposal, reconcile
@@ -34,7 +34,7 @@ def payload_for(job, repo):
 
 
 def accept(tx, repo, task, lease, usage, result):
-    tx.require(task, lease)
+    job = tx.require(task, lease)
     tx.record(task, "turn", "worker", usage=usage)
     outcome = usage["outcome"]
     if outcome == "limited":
@@ -42,6 +42,17 @@ def accept(tx, repo, task, lease, usage, result):
         tx.record(task, "backoff", "host", resume_after=time.time() + 60)
     elif outcome != "ok":
         tx.record(task, "stopped", "host", stage="failed", reason=f"Provider outcome · {outcome}")
+    elif job["goal"].get("draft"):
+        if not result or set(result) != {"brainstorm"}:
+            raise Conflict("Drafts cannot submit changes")
+        try:
+            suggestion = definition.proposal(job["goal"], result["brainstorm"])
+        except (ValueError, RecursionError):
+            suggestion = dict(stage="clarify", definition=None, choices=[],
+                              question="Could you restate the intended change and how to verify it?")
+        tx.record(task, "suggested", "host", **suggestion)
+    elif "brainstorm" in result:
+        raise Conflict("Unexpected definition")
     elif "question" in result:
         tx.record(task, "question", "worker", stage="waiting", question=result["question"])
     else:

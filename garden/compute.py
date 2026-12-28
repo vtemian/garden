@@ -43,8 +43,9 @@ def summary(task):
     placed = task["stage"] not in {"queued", "repair", "checking"}
     operation = task.get("operation") if placed else None
     tool = "zipci" if operation == "verify" or task["stage"] == "checking" else task["provider"]
+    title = task["goal"].get("intent") or f"{task['goal']['unit']} per item + {task['goal']['fee']} fee"
     return dict(id=task["id"], state=task["stage"], provider=task["provider"],
-                title=f"{task['goal']['unit']} per item + {task['goal']['fee']} fee",
+                title=title,
                 zone=task.get("worker") if placed else None, name=task.get("worker_name") if placed else None,
                 operation=operation, tool=tool, started=task.get("started") if placed else None,
                 created=task["created"], updated=task["updated"])

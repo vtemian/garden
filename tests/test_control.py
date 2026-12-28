@@ -99,3 +99,59 @@ class ControlTest(unittest.TestCase):
         for action in ("log", "renew", "submit", "interrupt"):
             with self.assertRaises(Conflict):
                 self.rpc(action, BUILD, lease=job["lease"], task=self.task)
+
+    def draft(self):
+        with journal(self.api.db) as tx:
+            tx.command("req-cancel", "cancel", task=self.task, version=tx.tasks[self.task]["version"])
+            return tx.command("new-goal", "define", intent="Charge 7 per parcel")
+
+    def suggest(self, task, raw):
+        job = self.rpc("claim", BUILD)
+        self.assertEqual(job["task"], task)
+        args = dict(lease=job["lease"], task=task, usage=dict(outcome="ok", session="abc", cost=0))
+        with self.assertRaises(Conflict):
+            self.rpc("submit", BUILD, **args, result={"proposal":{}})
+        self.rpc("submit", BUILD, **args, result={"brainstorm":raw})
+        self.assertIsNone(self.rpc("claim", BUILD))
+        self.assertIsNone(self.rpc("claim", VERIFY))
+        with journal(self.api.db) as tx:
+            return tx.tasks[task]
+
+    def test_brainstorm_restarts_and_explicit_version_bound_confirmation(self):
+        task = self.draft()
+        head = self.api.repo.head()
+        question = self.suggest(task, '{"unit":7,"question":"Shipping?"}')
+        self.assertEqual(question["stage"], "clarify")
+        self.api.initialize()
+        self.api.tick()
+        with journal(self.api.db) as tx:
+            with self.assertRaises(ValueError):
+                tx.command("too-soon", "confirm", task=task, version=question["version"])
+            tx.command("answer-one", "refine", task=task, text="3 flat", version=question["version"])
+        ready = self.suggest(task, '{"unit":7,"fee":3,"human":"Review the diff"}')
+        self.assertEqual(self.api.repo.head(), head)
+        self.assertEqual(ready["stage"], "definition")
+        with journal(self.api.db) as tx:
+            with self.assertRaises(Conflict):
+                tx.command("old-spec", "confirm", task=task, version=question["version"])
+            for _ in range(2):
+                tx.command("accept-spec", "confirm", task=task, version=ready["version"])
+        build = self.rpc("claim", BUILD)
+        payload = build["payload"]
+        self.assertEqual(payload["goal"]["gates"][-1]["evidence"], "Review the diff")
+        self.assertNotIn("draft", payload["goal"])
+        sha = self.api.repo.commit("7*n+3", head, payload["stamp"])
+        self.rpc("submit", BUILD, task=task, lease=build["lease"], usage=dict(outcome="ok",session="",cost=0),
+                 result=dict(proposal=dict(sha=sha, expression="7*n+3")))
+        with journal(self.api.db) as tx:
+            proof = tx.tasks[task]["proof"]
+            self.assertEqual(proof["inputs"]["goal"], payload["goal"])
+            self.assertFalse(proof["passed"])
+
+    def test_unreadable_suggestion_and_cancel_never_start_build(self):
+        task = self.draft()
+        question = self.suggest(task, "unreadable")
+        self.assertEqual(question["stage"], "clarify")
+        with journal(self.api.db) as tx:
+            tx.command("stop-draft", "cancel", task=task, version=question["version"])
+        self.assertIsNone(self.rpc("claim", BUILD))

@@ -55,7 +55,8 @@ def transition(data):
               "run", "repairs", "attempts", "started", "expires", "question")
     result = {key: data[key] for key in fields if key in data}
     if "goal" in data:
-        result["goal"] = {key: data["goal"][key] for key in ("unit", "fee")}
+        goal = data["goal"]
+        result["goal"] = {k: goal[k] for k in ("unit", "fee", "intent", "draft") if k in goal}
     return result
 
 

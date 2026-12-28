@@ -8,6 +8,8 @@ from pathlib import Path
 from contextlib import contextmanager
 from uuid import uuid4
 
+from garden import definition
+
 MAX_REPAIRS = 2
 MAX_REQUEUES = 3
 TURN_SECONDS = 180
@@ -74,9 +76,9 @@ class Journal:
                 raise Conflict("Request ID reused with different input")
             return prior[1]
 
-        if action == "start":
+        if action in {"start", "define"}:
             task = uuid4().hex
-            changes = self.start(**args)
+            changes = self.start(**args) if action == "start" else definition.draft(**args)
         else:
             task = args.pop("task")
             changes = self.decide(self.tasks[task], action, **args)
@@ -99,11 +101,13 @@ class Journal:
             raise Conflict("Task changed. Review the latest evidence.")
         if not isinstance(text, str) or len(text) > 400:
             raise ValueError("Invalid response")
-        if action == "cancel" and stage in {"queued", "working", "repair", "review", "waiting", "checking"}:
+        if action == "cancel" and stage in {"definition", "clarify", "queued", "working", "repair", "review", "waiting", "checking"}:
             return dict(stage="cancelled", reason=text or "Cancelled by operator")
         if action == "retry" and stage in {"failed", "rejected", "cancelled", "stale"}:
             return dict(stage="queued", attempts=0, repairs=0, infra=0, run=state["run"] + 1,
                         candidate=None, proof=None, reason="", question="", answer="", diff="")
+        if state["goal"].get("draft") and stage in {"clarify", "definition"}:
+            return definition.decide(state, action, text)
         if action == "answer" and stage == "waiting" and text.strip():
             return dict(stage="queued", answer=text.strip(), question="")
         if stage == "review" and proof and proof == state["proof"]["id"]:
