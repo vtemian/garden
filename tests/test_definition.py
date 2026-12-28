@@ -44,11 +44,11 @@ class AdapterTest(unittest.TestCase):
         from unittest.mock import patch
         from garden import agent, sandbox
         result = '{"unit":7,"fee":2,"outcome":"One fee"}'
-        with patch.object(agent, "Repository") as repo, patch.object(agent, "emit") as emit, \
-                patch.dict(agent.PROVIDERS, codex=lambda *args: (result, {"outcome":"ok","cost":0,"session":"id"})):
+        with patch.object(agent, "Repository") as repo, patch.object(agent, "emit") as emit:
             repo.return_value.head.return_value = "abc"
             repo.return_value.git.return_value = "proposal"
-            agent.work(definition.draft("7 each plus 2") | {"base":"abc","snapshot":"bundle"})
+            agent.work(definition.draft("7 each plus 2") | {"base":"abc","snapshot":"bundle"},
+                       lambda: (result, {"outcome":"ok","cost":None,"session":"id"}))
             repo.return_value.propose.assert_not_called()
             events = [json.dumps(args.kwargs).encode() for args in emit.call_args_list]
             _, data = sandbox.decode(events, lambda _: None, lambda _: None)

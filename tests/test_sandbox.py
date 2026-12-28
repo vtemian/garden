@@ -35,9 +35,13 @@ class SandboxTest(unittest.TestCase):
                 list(stream(proc, lambda: None))
 
     def test_only_host_pinned_offline_image_and_read_only_mounts(self):
-        config = dict(image="sha256:" + "1"*64, model="/model")
+        config = dict(image="sha256:" + "1"*64, profile="/private/profile")
         argv = launch("codex", "lease", config)
-        self.assertIn("--network=none", argv)
+        for provider in ("codex", "claude"):
+            command = launch(provider, "lease", config)
+            self.assertNotIn("/private/profile", str(command))
+            self.assertNotIn("--env-file", command)
+            self.assertIn("--network=none", command)
         self.assertIn("--cpus=3", argv)
         self.assertIn("--cpu-shares=64", argv)
         self.assertIn("--cap-drop=ALL", argv)

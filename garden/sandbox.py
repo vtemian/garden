@@ -6,10 +6,10 @@ import os
 import re
 import selectors
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
+from garden import model
 from garden.ledger import TURN_SECONDS
 
 SECRET_LINE_RE = re.compile(r"^[A-Z0-9_]+=.*(?:\n|$)", re.MULTILINE)
@@ -40,13 +40,9 @@ def launch(provider, lease, config):
         "--tmpfs=/home/node:rw,size=64m,mode=700,uid=1000,gid=1000", "-e", "HOME=/home/node",
         "-e", "PYTHONPATH=/opt/app", "-v", f"{Path(__file__).parent.resolve()}:/opt/app/garden:ro",
     ]
-    if provider == "codex":
-        command.extend(["--network=none", "-e", "CODEX_HOME=/home/node/.codex", "-e", "OMP_NUM_THREADS=3",
-                        "-v", f"{config['model']}:/model.gguf:ro"])
-    elif provider == "claude":
-        command.extend(["--network", config["egress_network"], "--env-file", config["agent_env"]])
-    else:
+    if provider not in ("codex", "claude"):
         raise ValueError("Unsupported provider")
+    command.append("--network=none")
     return [*command, image, "timeout", "-k", "2", str(TURN_SECONDS), "python3", "-B", "-m", "garden.agent"]
 
 
@@ -137,17 +133,23 @@ def execute(config, lease, payload, heartbeat, log, ready=None):
         if ready is not None:
             ready(value)
         log("Checked out main · isolated branch proposal")
+        log("Requesting " + {"codex": "Codex CLI · OpenAI", "claude": "Claude Code · Opus"}[payload["provider"]])
+        heartbeat()
+        answer, usage = model.call(config, lease, payload, heartbeat)
+        heartbeat()
+        process.stdin.write(json.dumps([answer, usage_record(usage)]).encode() + b"\n")
+        process.stdin.close()
 
     argv = launch(payload["provider"], lease, config)
-    with tempfile.TemporaryFile() as source:
-        source.write(json.dumps(payload).encode())
-        source.seek(0)
-        process = subprocess.Popen(argv, stdin=source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        try:
-            return decode(stream(process, heartbeat), log, checkout)
-        finally:
-            process.stdout.close()
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-                stop(lease)
+    process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        process.stdin.write(json.dumps(payload).encode() + b"\n")
+        process.stdin.flush()
+        return decode(stream(process, heartbeat), log, checkout)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+            stop(lease)
+        process.stdout.close()
+        process.stdin.close()
