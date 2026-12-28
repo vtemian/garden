@@ -46,3 +46,15 @@ test("an out-of-order pairing lookup cannot authorize another daemon", async () 
   pending[2].resolve({});
   await result;
 });
+
+test("worker controls track draining without a second pause or implicit revocation", () => {
+  const c = setup();
+  c.escape = x => x;
+  const worker = {name:"one", id:"a", status:"active"};
+  assert.match(c.controls(worker,true), /data-manage="drain"/);
+  worker.status = "draining";
+  const controls = c.controls(worker,false);
+  assert.match(controls, /data-manage="resume"/);
+  assert.doesNotMatch(controls, /data-manage="drain"/);
+  assert.match(controls, /data-manage="revoke" data-id="a"/);
+});

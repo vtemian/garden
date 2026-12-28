@@ -168,6 +168,7 @@ function render() {
 $("#new").disabled = true;
 initNavigation();
 initEnrollment();
+initControls();
 window.onhashchange = refresh;
 setInterval(() => {
   if ($("#elapsed") && current?.stage === "working" && data.online) {

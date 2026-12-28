@@ -43,7 +43,7 @@ function computePage() {
   const workers = fleet.workers.map(w => `<div class="zone">
     <button class="identity" data-worker="${w.id}">${identity(w)}</button>
     <div>${statusMark(w)}<small>Slots  ${w.running}/${w.slots}</small></div>
-    ${metrics(w)}</div>`);
+    ${metrics(w)}${controls(w, true)}</div>`);
   const envs = fleet.environments.map(e => {
     const w = fleet.workers.find(worker => worker.id === e.worker);
     return `<div class="env"><div><b>${escape(e.project)} · ${short(e.id)}</b>
@@ -66,6 +66,7 @@ async function sampleFleet() {
   if (!response.ok) throw Error("Fleet unavailable");
   fleet = await response.json();
   sampled = Date.now();
+  if ($("#worker").open) workerPanel();
   $("#zones").textContent = fleet.workers.filter(w => w.online).length + " online";
 }
 
@@ -130,4 +131,58 @@ function initEnrollment() {
       }
     }
   };
+}
+
+function controls(w, compact) {
+  const drain = w.status !== "draining";
+  const button = (action, symbol, label) =>
+    `<button data-manage="${action}" data-id="${w.id}" title="${label}" aria-label="${label} ${escape(w.name)}">
+      ${icon(symbol)}${compact ? "" : " " + label}</button>`;
+  return `<div class="manage">${drain ? button("drain","pause","Pause worker") : button("resume","play","Resume worker")}
+    ${button("revoke","ban","Disconnect")}</div>`;
+}
+
+function workerPanel() {
+  const dialog = $("#worker"), w = fleet.workers.find(item => item.id === dialog.dataset.id);
+  if (!w) return dialog.close();
+  const envs = fleet.environments.filter(e => e.worker === w.id);
+  $("#workerInfo").innerHTML = `<div class="row">${identity(w)}${statusMark(w)}</div>
+    <p>${w.running} of ${w.slots} slots in use</p>
+    <h3>System metrics <small>${w.online ? "Live" : "Offline"}</small></h3>
+    ${metrics(w)}
+    <h3>Managed environments</h3>
+    ${envs.map(e => `<div class="row gate"><b>${escape(e.project)} · ${short(e.id)}</b>${toolName(e.agent)}</div>`).join("") || "<p>No active environments.</p>"}
+    <div class="row gate"><span>${icon("shield")} Runtime</span><code title="${w.runtime}">${fingerprint(w)}</code></div>`;
+  $("#workerControls").innerHTML = controls(w, false) + (w.status === "draining"
+    ? "<p>Resume to accept new work.</p>" : "<p>Current work will finish before the pause.</p>");
+}
+
+function initControls() {
+  const dialog = $("#worker");
+  let pending = false;
+  document.addEventListener("click", async event => {
+    const row = event.target.closest("[data-worker]");
+    if (row) {
+      dialog.dataset.id = row.dataset.worker;
+      workerPanel();
+      dialog.showModal();
+      return;
+    }
+    const button = event.target.closest("[data-manage]");
+    if (!button || pending) return;
+    const {id, manage} = button.dataset, worker = fleet.workers.find(w => w.id === id);
+    if (!worker || (manage === "revoke" &&
+        !confirm(`Disconnect ${worker.name}? Running work will be interrupted and the worker must pair again.`))) return;
+    pending = true;
+    try {
+      await manageWorker({action:manage, worker:id, request:crypto.randomUUID()});
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      pending = false;
+      sampled = 0;
+      refresh();
+    }
+  });
+  window.addEventListener("hashchange", () => dialog.close());
 }
