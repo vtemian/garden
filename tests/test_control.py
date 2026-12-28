@@ -53,6 +53,13 @@ class ControlTest(unittest.TestCase):
 
         self.rpc("log", BUILD, **args, message="Bearer hidden")
         payload = new["payload"]
+        self.assertFalse(view(self.api.root)["environments"])
+        checkout = dict(base=payload["base"], branch="proposal")
+        with self.assertRaises(Conflict):
+            self.rpc("workspace", BUILD, **args, checkout=checkout | {"base": "unrelated"})
+        self.rpc("workspace", BUILD, **args, checkout=checkout)
+        with self.assertRaises(Conflict):
+            self.rpc("workspace", BUILD, **args, checkout=checkout)
         env, = view(self.api.root)["environments"]
         self.assertEqual((env["agent"], env["branch"], env["base"]), ("codex", "proposal", payload["base"]))
         self.assertEqual(env["services"], [])
@@ -83,7 +90,8 @@ class ControlTest(unittest.TestCase):
 
     def test_cancel_stops_all_further_writes(self):
         job = self.rpc("claim", BUILD)
-        self.rpc("log", BUILD, lease=job["lease"], task=self.task, message="Checked out")
+        self.rpc("workspace", BUILD, lease=job["lease"], task=self.task,
+                 checkout=dict(base=job["payload"]["base"], branch="proposal"))
         self.assertEqual(len(view(self.api.root)["environments"]), 1)
         with journal(self.api.db) as tx:
             tx.command("req-cancel", "cancel", task=self.task, version=tx.tasks[self.task]["version"])

@@ -29,12 +29,13 @@ class BrokerTest(unittest.TestCase):
                 resume = threading.Event()
                 leases = []
 
-                def execute(config, lease, payload, connected, log):
+                def execute(config, lease, payload, connected, log, ready):
                     self.assertEqual(config, self.providers["codex"])
                     leases.append(lease)
                     started.set()
                     resume.wait(2)
                     connected()
+                    ready(dict(branch="proposal", base="a"))
                     log("running")
                     return dict(outcome="ok"), dict(question="ok?")
 
@@ -52,6 +53,7 @@ class BrokerTest(unittest.TestCase):
                         self.assertTrue(started.wait(2))
                     resume.set()
                     with send() as client, client.makefile("rb") as stream:
+                        self.assertEqual(json.loads(stream.readline())["checkout"]["branch"], "proposal")
                         self.assertEqual(json.loads(stream.readline())["log"], "running")
                         self.assertEqual(json.loads(stream.readline())["result"]["question"], "ok?")
                     t.join(3)

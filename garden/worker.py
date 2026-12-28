@@ -57,7 +57,7 @@ class Client:
             conn.close()
 
 
-def build(path, payload, renew, log):
+def build(path, payload, renew, log, ready):
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(8)
         sock.connect(path)
@@ -74,7 +74,9 @@ def build(path, payload, renew, log):
             while b"\n" in pending:
                 raw, pending = pending.split(b"\n", 1)
                 event = json.loads(raw)
-                if "log" in event:
+                if "checkout" in event:
+                    ready(event["checkout"])
+                elif "log" in event:
                     log(event["log"])
                 else:
                     return dict(usage=event["usage"], result=event["result"])
@@ -100,7 +102,8 @@ def execute(rpc, config, slot, assignment):
             log("Starting independent ZipCI check")
             output = dict(evidence=zipci.run(config["zipci"], payload, renew))
         else:
-            output = build(config["brokers"][slot], payload, renew, log)
+            output = build(config["brokers"][slot], payload, renew, log,
+                           lambda checkout: rpc("workspace", **ref, checkout=checkout))
         renew()
         rpc("submit", **ref, **output)
     except (Denied, Conflict):

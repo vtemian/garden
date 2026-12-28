@@ -124,7 +124,7 @@ def prompt_for(job):
 def work(job):
     repo = Repository(Path.cwd() / "work")
     repo.checkout(job["snapshot"], job["base"])
-    emit(log="Checked out main · isolated branch proposal")
+    emit(checkout=dict(base=repo.head(), branch=repo.git("branch", "--show-current")))
     output, usage = PROVIDERS[job["provider"]](prompt_for(job), repo.path)
     if usage["outcome"] != "ok":
         emit(usage=usage)

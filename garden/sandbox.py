@@ -62,16 +62,18 @@ def usage_record(data):
     return data
 
 
-def decode(lines, log):
+def decode(lines, log, checkout=None):
     usage = result = None
-    for line in lines:
+    for index, line in enumerate(lines):
         if len(line) > 4096 or result is not None:
             raise ValueError("Oversized or trailing event")
         event = json.loads(line.decode())
         if not isinstance(event, dict) or len(event) != 1:
             raise ValueError("Malformed event")
         key, value = next(iter(event.items()))
-        if key == "log" and isinstance(value, str):
+        if key == "checkout" and index == 0 and checkout is not None:
+            checkout(value)
+        elif key == "log" and isinstance(value, str):
             log(redact_evidence(value)[-500:])
         elif key == "usage" and usage is None:
             usage = usage_record(value)
@@ -125,14 +127,21 @@ def stop(lease):
         raise RuntimeError("Could not stop the previous turn")
 
 
-def execute(config, lease, payload, heartbeat, log):
+def execute(config, lease, payload, heartbeat, log, ready=None):
+    def checkout(value):
+        if value != dict(base=payload["base"], branch="proposal"):
+            raise ValueError("Unexpected sandbox checkout")
+        if ready is not None:
+            ready(value)
+        log("Checked out main · isolated branch proposal")
+
     argv = launch(payload["provider"], lease, config)
     with tempfile.TemporaryFile() as source:
         source.write(json.dumps(payload).encode())
         source.seek(0)
         process = subprocess.Popen(argv, stdin=source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
-            return decode(stream(process, heartbeat), log)
+            return decode(stream(process, heartbeat), log, checkout)
         finally:
             process.stdout.close()
             if process.poll() is None:

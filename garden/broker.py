@@ -43,7 +43,8 @@ class Handler(socketserver.StreamRequestHandler):
             marker = self.server.marker
             marker.write_text(lease)
             usage, result = sandbox.execute(config, lease, payload, self.connected,
-                                            lambda message: self.send(log=message))
+                                            lambda message: self.send(log=message),
+                                            lambda checkout: self.send(checkout=checkout))
             marker.unlink()
             self.send(usage=usage, result=result)
         except (ValueError, KeyError, TypeError, RecursionError, RuntimeError,

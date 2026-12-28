@@ -31,9 +31,10 @@ class WorkerTest(unittest.TestCase):
         self.rpc.assert_called_once_with("renew", task="task", lease="lease")
 
     def test_renew_until_submit_and_use_only_allocated_socket(self):
-        def run(path, payload, renew, log):
+        def run(path, payload, renew, log, ready):
             self.assertEqual(path, "b")
             self.assertNotIn("lease", payload)
+            ready(dict(base="abc", branch="proposal"))
             log("building")
             renew()
             return dict(usage={}, result={})
@@ -41,7 +42,7 @@ class WorkerTest(unittest.TestCase):
         with patch("garden.worker.build", side_effect=run), patch("garden.worker.time.monotonic",
                                                                  side_effect=[10, 10, 16, 16, 17]):
             execute(self.rpc, self.config, 1, self.assignment)
-        self.assertEqual([c.args[0] for c in self.rpc.mock_calls], ["renew", "log", "renew", "submit"])
+        self.assertEqual([c.args[0] for c in self.rpc.mock_calls], ["renew", "workspace", "log", "renew", "submit"])
 
     def test_interrupted_guest_never_submits(self):
         with patch("garden.zipci.run", side_effect=OSError):
