@@ -10,6 +10,7 @@ import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
+from garden import compute
 from garden.ledger import Conflict, MAX_REPAIRS, MAX_TURNS, TURN_SECONDS, journal
 from garden.repository import Repository
 
@@ -68,6 +69,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "Use the SSH forward"})
         if self.path == "/api/state":
             return self.reply(200, snapshot(self.server.root))
+        path, _, query = self.path.partition("?")
+        if path == "/api/compute":
+            try:
+                return self.reply(200, compute.view(self.server.root, query))
+            except ValueError:
+                return self.reply(400, {"error": "Invalid filters"})
         if self.path == "/api/events":
             return self.stream()
         if self.path in ASSETS and (STATIC / ASSETS[self.path][0]).is_file():
@@ -98,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.authorized() or self.headers.get("X-Garden") != "operator"
                 or self.headers.get("Content-Type") != "application/json"):
             return self.reply(403, {"error": "Expected a same-origin operator command"})
-        if self.path != "/api/command":
+        if self.path not in {"/api/command", "/api/fleet"}:
             return self.reply(404, {"error": "Unknown route"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -106,14 +113,17 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid size")
             body = json.loads(self.rfile.read(size))
             with journal(self.server.root / "events.sqlite", create=False) as tx:
-                task = tx.command(**body)
+                if self.path == "/api/fleet":
+                    response = compute.manage(self.server.root, tx, **body)
+                else:
+                    response = {"task": tx.command(**body)}
         except sqlite3.OperationalError:
             return self.reply(503, {"error": "Journal unavailable. Retry with the same request ID."})
         except Conflict as exc:
             return self.reply(409, {"error": str(exc)})
         except (ValueError, KeyError, TypeError, RecursionError):
             return self.reply(400, {"error": "Invalid command or goal"})
-        self.reply(200, {"task": task})
+        self.reply(200, response)
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

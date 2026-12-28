@@ -24,17 +24,17 @@ class WebTest(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-    def request(self, data=None, **headers):
+    def request(self, data=None, path=None, **headers):
         client = http.client.HTTPConnection("localhost")
         client.sock = socket.socket(socket.AF_UNIX)
         client.sock.settimeout(3)
         client.sock.connect(str(self.root / "garden.sock"))
         try:
             if data is None:
-                client.request("GET", "/api/state", headers=headers)
+                client.request("GET", path or "/api/state", headers=headers)
             else:
                 defaults = {"X-Garden": "operator", "Content-Type": "application/json"}
-                client.request("POST", "/api/command", json.dumps(data), defaults | headers)
+                client.request("POST", path or "/api/command", json.dumps(data), defaults | headers)
             response = client.getresponse()
             return response.status, json.loads(response.read())
         finally:
@@ -68,3 +68,37 @@ class WebTest(unittest.TestCase):
         path.unlink()
         self.assertEqual(self.request(dict(request="req-new1", action="start", unit=3, fee=8))[0], 503)
         self.assertFalse(path.exists())
+
+    def test_scoped_operator_commands_and_thousand_task_pagination(self):
+        from garden.fleet import Fleet
+        from garden.scheduler import claim
+        with journal(self.root / "events.sqlite") as tx:
+            code = Fleet(tx).announce("1"*64, "2"*64, "arm64", ["codex"], 1, "b"*64)
+            for i in range(1000):
+                tx.command(f"request-{i}", "start", unit=i, fee=8, note="withheld")
+        lookup = dict(action="lookup", code=code)
+        path = "/api/fleet"
+        self.assertEqual(self.request(lookup, path, Origin="http://bad.example")[0], 403)
+        status, spec = self.request(lookup, path)
+        self.assertEqual(status, 200)
+        body = dict(action="register", code=code, name="first", spec=spec)
+        self.assertEqual(self.request(body | {"spec": {}}, path)[0], 409)
+        worker = self.request(body, path)[1]["worker"]
+        self.assertEqual(self.request(body, path)[0], 409)
+        with journal(self.root / "events.sqlite") as tx:
+            fleet = Fleet(tx)
+            fleet.heartbeat(fleet.workers[worker])
+            claim(tx, fleet.workers[worker], "head", {"parcel": dict(quota=1, pool="compute", profile="a"*64)})
+        status, data = self.request(path="/api/compute?limit=999&page=2")
+        self.assertEqual((status, data["count"], len(data["tasks"])), (200, 1000, 100))
+        self.assertEqual(data["tasks"][0]["title"], "899 per item + 8 fee")
+        self.assertEqual(data["workers"][0]["running"], 1)
+        for key in ["identity", "enrollment", "lease", "withheld"]:
+            self.assertNotIn(key, json.dumps(data))
+        filtered = self.request(path=f"/api/compute?state=working&zone={worker}&q=Codex")[1]
+        self.assertEqual(filtered["count"], 1)
+        for action in ("drain", "resume", "revoke"):
+            self.assertEqual(self.request(dict(action=action, worker=worker), path)[0], 200)
+        _, data = self.request(path="/api/compute?state=queued")
+        self.assertEqual(data["count"], 1000)
+        self.assertFalse(data["workers"])
