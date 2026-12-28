@@ -1,6 +1,7 @@
 """Operator-only fleet commands and bounded, searchable views of the work queue."""
 
 import json
+import re
 from urllib.parse import parse_qs
 
 from garden import scheduler
@@ -8,20 +9,33 @@ from garden.fleet import Fleet
 from garden.ledger import Conflict, journal
 
 
-def manage(root, tx, action, **args):
+def manage(root, tx, action, request=None, **args):
     fleet = Fleet(tx)
     if action == "lookup":
         return fleet.lookup(args["code"])
+    if not isinstance(request, str) or not re.fullmatch(r"[a-zA-Z0-9-]{8,64}", request):
+        raise ValueError("Invalid request ID")
+    tx.db.execute("""CREATE TABLE IF NOT EXISTS fleet_commands (
+        request TEXT PRIMARY KEY, body TEXT NOT NULL, worker TEXT NOT NULL)""")
+    body = json.dumps([action, args], sort_keys=True, allow_nan=False)
+    prior = tx.db.execute("SELECT body,worker FROM fleet_commands WHERE request=?", (request,)).fetchone()
+    if prior:
+        if prior[0] != body:
+            raise Conflict("Request ID reused with different input")
+        return dict(worker=prior[1])
     if action == "register":
         spec = fleet.lookup(args["code"])
         if spec["role"] == "verify":
             policy = json.loads((root.parent / "edge/config.json").read_text())["projects"]["parcel"]
             if spec["runtime"] != policy["profile"] or spec["arch"] != "amd64":
                 raise Conflict("Unrecognized verification profile")
-        return dict(worker=fleet.register(args["code"], args["name"], args["spec"]))
-    fleet.manage(args["worker"], action)
-    scheduler.reap(tx, fleet)
-    return dict(worker=args["worker"])
+        worker = fleet.register(args["code"], args["name"], args["spec"])
+    else:
+        worker = args["worker"]
+        fleet.manage(worker, action)
+        scheduler.reap(tx, fleet)
+    tx.db.execute("INSERT INTO fleet_commands VALUES(?,?,?)", (request, body, worker))
+    return dict(worker=worker)
 
 
 def summary(task):

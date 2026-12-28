@@ -81,10 +81,12 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.request(lookup, path, Origin="http://bad.example")[0], 403)
         status, spec = self.request(lookup, path)
         self.assertEqual(status, 200)
-        body = dict(action="register", code=code, name="first", spec=spec)
+        body = dict(action="register", code=code, name="first", spec=spec, request="req-register")
         self.assertEqual(self.request(body | {"spec": {}}, path)[0], 409)
         worker = self.request(body, path)[1]["worker"]
-        self.assertEqual(self.request(body, path)[0], 409)
+        self.assertEqual(self.request(body, path), (200, {"worker": worker}))
+        self.assertEqual(self.request(body | {"request": "new-req-id"}, path)[0], 409)
+        self.assertEqual(self.request(body | {"name": "other"}, path)[0], 409)
         with journal(self.root / "events.sqlite") as tx:
             fleet = Fleet(tx)
             fleet.heartbeat(fleet.workers[worker])
@@ -97,8 +99,10 @@ class WebTest(unittest.TestCase):
             self.assertNotIn(key, json.dumps(data))
         filtered = self.request(path=f"/api/compute?state=working&zone={worker}&q=Codex")[1]
         self.assertEqual(filtered["count"], 1)
-        for action in ("drain", "resume", "revoke"):
-            self.assertEqual(self.request(dict(action=action, worker=worker), path)[0], 200)
+        for action in ("drain", "resume", "drain"):
+            self.assertEqual(self.request(dict(action=action, request="req-"+action, worker=worker), path)[0], 200)
+        self.assertEqual(self.request(path="/api/compute")[1]["workers"][0]["status"], "active")
+        self.assertEqual(self.request(dict(action="revoke", request="req-revoke", worker=worker), path)[0], 200)
         _, data = self.request(path="/api/compute?state=queued")
         self.assertEqual(data["count"], 1000)
         self.assertFalse(data["workers"])
