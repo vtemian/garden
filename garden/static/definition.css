@@ -1,0 +1,22 @@
+.definition {margin:clamp(35px,8vh,84px) auto; width:min(800px,90%); overflow-wrap:anywhere}
+.definition h2 {font-size:26px; font-weight:600; margin-bottom:22px}
+.definition h3 {margin-top:42px}
+.definition p {font-size:16px; color:inherit}
+.definition .intent {border-left:2px solid var(--line); padding-left:18px; margin-bottom:56px; color:var(--slate)}
+#newGoal {margin:min(23vh,230px) auto; width:min(730px,90%); padding:0}
+#newGoal h2 {font-size:31px}
+#create {border:1px solid #b7c9bf; border-radius:17px; padding:20px; box-shadow:0 4px 12px #153b3009}
+#create textarea {resize:vertical; border:none; font-size:17px; padding:0; margin:0 0 24px}
+#create select {width:auto; margin:0; border:none}
+#create .primary,#definition .primary {width:auto; padding:10px 16px}
+.choice,.answer,.criterion {display:flex; align-items:center; gap:14px; padding:0 16px; min-height:54px}
+#definition .choice,.answer {width:100%; margin:0 0 10px; border:1px solid var(--line); border-radius:10px; text-align:left}
+.choice span,.criterion span:first-of-type {flex:1}
+.choice:hover,.answer:focus-within {border-color:#72a18b; background:#f3f9f5}
+.answer input,.answer button {border:none; padding:0; margin:0; background:none}
+.answer input {min-width:0}
+.criterion {border-top:1px solid var(--line); padding:12px 0}
+.criterion small {display:block; margin-top:4px}
+.criterion:last-child {border-bottom:1px solid var(--line)}
+#definition > .row {margin-top:24px}
+#crumb b {overflow-wrap:anywhere}

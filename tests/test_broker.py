@@ -1,0 +1,62 @@
+import json
+import socket
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from garden.broker import Broker, request
+
+
+class BrokerTest(unittest.TestCase):
+    def setUp(self):
+        self.providers = {"codex": {"image": "trusted"}}
+        self.payload = dict(provider="codex", base="a", stamp=10, goal={}, answer="", snapshot="abc")
+
+    def test_only_host_picks_image_and_options(self):
+        for extra in [dict(lease="stolen"), dict(provider="claude"), dict(mount="/"), dict(image="bad")]:
+            with self.assertRaises(ValueError):
+                request(json.dumps(self.payload | extra).encode() + b"\n", self.providers)
+
+    def test_disconnect_cancels_and_cleans_before_next_launch(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / "broker"
+            marker = Path(name) / "active"
+            with Broker(path, self.providers, marker) as server:
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                started = threading.Event()
+                resume = threading.Event()
+                leases = []
+
+                def execute(config, lease, payload, connected, log, ready):
+                    self.assertEqual(config, self.providers["codex"])
+                    leases.append(lease)
+                    started.set()
+                    resume.wait(2)
+                    connected()
+                    ready(dict(branch="proposal", base="a"))
+                    log("running")
+                    return dict(outcome="ok"), dict(question="ok?")
+
+                def send():
+                    client = socket.socket(socket.AF_UNIX)
+                    client.settimeout(3)
+                    client.connect(str(path))
+                    client.sendall(json.dumps(self.payload).encode() + b"\n")
+                    return client
+
+                with patch("garden.sandbox.execute", side_effect=execute), patch("garden.sandbox.stop") as stop:
+                    t = threading.Thread(target=lambda: [server.handle_request() for _ in range(2)], daemon=True)
+                    t.start()
+                    with send():
+                        self.assertTrue(started.wait(2))
+                    resume.set()
+                    with send() as client, client.makefile("rb") as stream:
+                        self.assertEqual(json.loads(stream.readline())["checkout"]["branch"], "proposal")
+                        self.assertEqual(json.loads(stream.readline())["log"], "running")
+                        self.assertEqual(json.loads(stream.readline())["result"]["question"], "ok?")
+                    t.join(3)
+                    stop.assert_called_once_with(leases[0])
+                    self.assertNotEqual(*leases)
+                    self.assertFalse(marker.exists())
