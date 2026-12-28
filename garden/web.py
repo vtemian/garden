@@ -1,0 +1,134 @@
+"""Private, single-operator API. Transport identity is the owner of the SSH socket."""
+
+import fcntl
+import json
+import os
+import re
+import socketserver
+import time
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+
+from garden.ledger import Conflict, MAX_REPAIRS, MAX_TURNS, TURN_SECONDS, journal
+from garden.repository import Repository
+
+STATIC = Path(__file__).with_name("static")
+ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/style.css": ("style.css", "text/css")}
+
+
+def public(data):
+    return {key: value for key, value in data.items() if key != "lease"}
+
+
+def snapshot(root):
+    pulse = root / "pulse.json"
+    worker = json.loads(pulse.read_text()) if pulse.exists() else {"at": 0, "providers": []}
+    repo = Repository(root / "parcel.git")
+    with journal(root / "events.sqlite", write=False) as tx:
+        return dict(tasks=[public(task) for task in tx.tasks.values()],
+                    events=[event | dict(data=public(event["data"])) for event in tx.events],
+                    project=dict(name="Parcel", branch="main", head=repo.head()),
+                    revision=os.environ.get("GARDEN_REVISION", "development"),
+                    online=time.time() - worker["at"] < 10, worker=worker,
+                    budget=dict(turns=MAX_TURNS, seconds=TURN_SECONDS, repairs=MAX_REPAIRS))
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 10
+
+    def log_message(self, *args):
+        pass
+
+    def headers_for(self, code, mime, size=None):
+        self.send_response(code)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        if size is not None:
+            self.send_header("Content-Length", str(size))
+        self.end_headers()
+
+    def reply(self, code, data):
+        body = json.dumps(data).encode()
+        self.headers_for(code, "application/json", len(body))
+        self.wfile.write(body)
+
+    def authorized(self):
+        host = self.headers.get("Host", "")
+        return (re.fullmatch(r"(127\.0\.0\.1|localhost)(:[0-9]{1,5})?", host)
+                and self.headers.get("Origin", "http://" + host) == "http://" + host)
+
+    def do_GET(self):
+        if not self.authorized():
+            return self.reply(403, {"error": "Use the SSH forward"})
+        if self.path == "/api/state":
+            return self.reply(200, snapshot(self.server.root))
+        if self.path == "/api/events":
+            return self.stream()
+        if self.path in ASSETS and (STATIC / ASSETS[self.path][0]).is_file():
+            name, mime = ASSETS[self.path]
+            body = (STATIC / name).read_bytes()
+            self.headers_for(200, mime, len(body))
+            self.wfile.write(body)
+            return
+        self.reply(404, {"error": "Unknown route"})
+
+    def stream(self):
+        self.headers_for(200, "text/event-stream")
+        previous = None
+        try:
+            while True:
+                data = snapshot(self.server.root)
+                marker = (len(data["events"]), data["online"], data["worker"]["at"], data["project"]["head"])
+                if marker != previous:
+                    self.wfile.write(b"data: " + json.dumps(data).encode() + b"\n\n")
+                    previous = marker
+                else:
+                    self.wfile.write(b": keepalive\n\n")
+                time.sleep(1)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            return
+
+    def do_POST(self):
+        if (not self.authorized() or self.headers.get("X-Garden") != "operator"
+                or self.headers.get("Content-Type") != "application/json"):
+            return self.reply(403, {"error": "Expected a same-origin operator command"})
+        if self.path != "/api/command":
+            return self.reply(404, {"error": "Unknown route"})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 4096 or "Transfer-Encoding" in self.headers:
+                raise ValueError("Invalid size")
+            body = json.loads(self.rfile.read(size))
+            with journal(self.server.root / "events.sqlite") as tx:
+                task = tx.command(**body)
+        except Conflict as exc:
+            return self.reply(409, {"error": str(exc)})
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return self.reply(400, {"error": "Invalid command or goal"})
+        self.reply(200, {"task": task})
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+    def __init__(self, root):
+        self.root = root
+        path = root / "garden.sock"
+        if path.is_socket():
+            path.unlink()
+        super().__init__(str(path), Handler)
+        path.chmod(0o600)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    home = Path(os.environ["GARDEN_HOME"])
+    with (home / "web.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with Server(home) as server:
+            server.serve_forever()
