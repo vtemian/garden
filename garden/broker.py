@@ -6,10 +6,11 @@ import os
 import select
 import socketserver
 import subprocess
+import time
 from pathlib import Path
 from uuid import uuid4
 
-from garden import sandbox
+from garden import model, sandbox
 
 MAX_REQUEST = 2**20
 
@@ -56,10 +57,34 @@ class Broker(socketserver.UnixStreamServer):
     def __init__(self, path, providers, marker):
         self.marker = marker
         self.providers = providers
+        self.readiness = path.with_suffix(".ready")
+        self.next_check = 0
+        self.previous = {}
         if path.is_socket():
             path.unlink()
         super().__init__(str(path), Handler)
         path.chmod(0o600)
+
+    def service_actions(self):
+        if time.monotonic() < self.next_check:
+            return
+        self.next_check = time.monotonic() + 5
+        available = {}
+        for provider, config in self.providers.items():
+            try:
+                path = model.profile_path(provider, config)
+                stamp = (path.stat().st_mtime_ns, path.with_suffix(".lock").stat().st_mtime_ns)
+            except (OSError, ValueError, KeyError):
+                stamp = None
+            previous, deadline, ready = self.previous.get(provider, (None, 0, False))
+            if stamp != previous or time.monotonic() >= deadline:
+                ready = model.authenticated(provider, config)
+                self.previous[provider] = stamp, time.monotonic() + 120, ready
+            if ready:
+                available[provider] = config["image"]
+        tmp = self.readiness.with_suffix(".tmp")
+        tmp.write_text(json.dumps(available))
+        tmp.replace(self.readiness)
 
     def verify_request(self, connection, address):
         if self.marker.exists():

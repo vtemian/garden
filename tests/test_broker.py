@@ -19,6 +19,18 @@ class BrokerTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 request(json.dumps(self.payload | extra).encode() + b"\n", self.providers)
 
+    def test_broker_advertises_images_without_secrets_for_each_login(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            providers = dict(codex=dict(image="one", profile="private"),
+                             claude=dict(image="two", profile="other"))
+            with Broker(root / "build.sock", providers, root / "active") as server:
+                with patch("garden.model.authenticated", side_effect=[True, False]) as check:
+                    server.service_actions()
+                    server.service_actions()
+                self.assertEqual(check.call_count, 2)
+                self.assertEqual(json.loads((root / "build.ready").read_text()), {"codex":"one"})
+
     def test_disconnect_cancels_and_cleans_before_next_launch(self):
         with tempfile.TemporaryDirectory() as name:
             path = Path(name) / "broker"

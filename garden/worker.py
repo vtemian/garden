@@ -113,6 +113,22 @@ def execute(rpc, config, slot, assignment):
         rpc("interrupt", **ref)
 
 
+def ready_tools(config):
+    if "zipci" in config:
+        return ["zipci"]
+    ready = set(config["tools"])
+    for path in config["brokers"]:
+        status = Path(path).with_suffix(".ready")
+        try:
+            if not 0 <= time.time() - status.stat().st_mtime < 30:
+                return []
+            report = json.loads(status.read_text())
+            ready.intersection_update(k for k, v in report.items() if v == "sha256:" + config["runtime"])
+        except (OSError, ValueError, AttributeError):
+            return []
+    return sorted(ready)
+
+
 def serve(config, keys):
     arch = {"aarch64": "arm64", "x86_64": "amd64"}[platform.machine()]
     slots = 1 if "zipci" in config else len(set(config["brokers"]))
@@ -131,7 +147,7 @@ def serve(config, keys):
                         del active[slot]
                         future.result()
                 try:
-                    status = rpc("heartbeat", scope=scope, metrics=sampler.sample())
+                    status = rpc("heartbeat", scope=scope, metrics=sampler.sample(), ready=ready_tools(config))
                 except Denied:
                     pending = rpc("announce", enrollment=keys["enrollment"], **scope)
                     if pending != code:
