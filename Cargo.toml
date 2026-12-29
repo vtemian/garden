@@ -9,6 +9,7 @@ resolver = "2"
 
 [dependencies]
 anyhow = "1"
+httparse = "1"
 sha2 = "0.10"
 subtle = "2"
 regex = "1"

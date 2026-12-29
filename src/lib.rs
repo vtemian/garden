@@ -29,6 +29,7 @@ pub fn is_hex(s: &str, n: usize) -> bool {
 pub mod commands;
 pub mod definition;
 pub mod fleet;
+pub mod http;
 pub mod journal;
 pub mod presence;
 pub mod scheduler;
