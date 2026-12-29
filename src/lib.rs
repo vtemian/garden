@@ -26,6 +26,7 @@ pub fn is_hex(s: &str, n: usize) -> bool {
         && s.bytes()
             .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
 }
+pub mod commands;
 pub mod definition;
 pub mod fleet;
 pub mod journal;
