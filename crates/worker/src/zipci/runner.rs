@@ -129,11 +129,11 @@ pub fn run(
             "repo",
             "cat-file",
             "-s",
-            &format!("{candidate}:price.py"),
+            &format!("{candidate}:price.rs"),
         ],
     )?;
     ensure!(
-        std::str::from_utf8(&size)?.trim().parse::<usize>()? <= 150,
+        std::str::from_utf8(&size)?.trim().parse::<usize>()? <= 192,
         "Unexpected source size"
     );
 

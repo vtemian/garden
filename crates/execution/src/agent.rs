@@ -14,11 +14,11 @@ Use only explicitly requested nonnegative whole numbers from 0 to 999. Never inv
 Read earlier answers before asking a question. Put concrete suggested answers in choices.
 When both prices and intent are clear, use an empty question and empty choices.
 The host always verifies the formula and a changed file, runs ZipCI and requires operator approval."#;
-const BUILD: &str = "You generate Python code. Respond only with the requested expression. Do not use tools. No quotes, markdown or code fences. Output a single line of plain text.";
+const BUILD: &str = "You generate Rust code. Respond only with the requested expression. Do not use tools. No quotes, markdown or code fences. Output a single line of plain text.";
 
 fn prompt(job: &Value) -> Result<String> {
     let goal = &job["goal"];
-    let mut text=format!("Return Python expression for price of n items at {} plus {} shipping. Expression only, no tools.",
+    let mut text=format!("Return a Rust u64 expression for price of n items at {} plus {} shipping. Expression only, no tools.",
          goal["unit"].as_u64().context("missing unit")?,goal["fee"].as_u64().context("missing fee")?);
     if let Some(gates) = goal["gates"].as_array() {
         let human: Vec<_> = gates
@@ -91,7 +91,7 @@ fn work(repo: &Repository, mut reader: impl BufRead, mut out: impl Write) -> Res
         let text = answer.trim();
         let text = if let Some(inner) = text.strip_prefix("```").and_then(|s| s.strip_suffix("```"))
         {
-            inner.strip_prefix("python").unwrap_or(inner).trim()
+            inner.strip_prefix("rust").unwrap_or(inner).trim()
         } else {
             text
         };
@@ -164,8 +164,7 @@ mod tests {
         let stamp = 1700000010;
         let payload =
             json!({"base":base,"stamp":stamp,"snapshot":source.snapshot(&base)?,"goal":{}});
-        let reply =
-            json!(["```python\nreturn 3*n+7\n```",{"outcome":"ok","cost":null,"session":""}]);
+        let reply = json!(["```rust\nreturn 3*n+7\n```",{"outcome":"ok","cost":null,"session":""}]);
         let input = format!("{payload}\n{reply}\n");
         let mut output = Vec::new();
         let repo = Repository {

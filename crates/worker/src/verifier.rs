@@ -88,7 +88,7 @@ pub(crate) fn policy() -> &'static str {
 
 fn binding(repo: &Repository, job: &Value, sha: &str, fp: &str) -> Result<Value> {
     hex_id(sha, 40)?;
-    let source = repo.git(&["show", &format!("{sha}:price.py")], "", None)?;
+    let source = repo.git(&["show", &format!("{sha}:price.rs")], "", None)?;
     Ok(
         json!({"candidate":sha, "fingerprint":fp,"source_sha256":zipci::hash(source),
          "unit":job["goal"]["unit"], "fee":job["goal"]["fee"]}),
@@ -131,7 +131,7 @@ pub fn verify(
     let passed = changed && linear;
     let mut detail = format!("Expected (unit, fee) {expected:?}, found {actual:?}");
     if !changed {
-        detail.push_str(". No change to price.py")
+        detail.push_str(". No change to price.rs")
     }
     if actual.is_none() {
         detail.push_str(". Use only integers, n, +, -, * and parentheses")

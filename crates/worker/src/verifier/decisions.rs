@@ -61,6 +61,12 @@ pub fn reconcile(
     current: &mut Option<String>,
 ) -> Result<Option<(String, Value)>> {
     let approved = job["stage"] == "landing";
+    if job["stage"] == "checking" && job["proof"]["inputs"]["policy"] != policy() {
+        return Ok(Some((
+            "invalidated".into(),
+            json!({"stage":"stale","reason":"Verification policy changed"}),
+        )));
+    }
     if !approved && job["stage"] != "review" {
         return Ok(None);
     }
@@ -180,6 +186,14 @@ mod tests {
         let patch = propose(repo, &job, expr)?;
         assert_eq!(patch["stage"], "checking");
         extend(&mut job, patch);
+        let mut previous = job.clone();
+        previous["proof"]["inputs"]["policy"] = json!("legacy");
+        assert_eq!(
+            reconcile(repo, &previous, &HashSet::new(), &Value::Null, &mut None)?
+                .unwrap()
+                .1["stage"],
+            "stale"
+        );
         let payload = check_payload(repo, &job)?;
         assert!(!field(&payload, "snapshot")?.is_empty());
         let evidence = zipci::fixture(&payload, field(&job, "profile")?, expr)?;

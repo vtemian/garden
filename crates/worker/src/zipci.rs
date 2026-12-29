@@ -9,13 +9,14 @@ use sha2::{Digest, Sha256};
 
 // Decimal captures alone enter arithmetic. Candidate text is never a shell program.
 const CHECK: &str = r#"
-digest=$(sha256sum price.py)
+digest=$(sha256sum price.rs)
 exec > "$ZIPCI_OUT/proof"
 echo "$binding ${digest%% *}"
 unsupported() { echo unsupported; exit 0; }
-mapfile -t lines < price.py
-[[ ${#lines[@]} == 2 && ${lines[0]} == 'def total(n):' && ${lines[1]} == '    return '* ]] || unsupported
-x=${lines[1]#'    return '}
+mapfile -t lines < price.rs
+[[ ${#lines[@]} == 4 && ${lines[0]} == 'pub fn total(n: u32) -> u64 {' &&
+   ${lines[1]} == '    let n = u64::from(n);' && ${lines[2]} == '    '* && ${lines[3]} == '}' ]] || unsupported
+x=${lines[2]#'    '}
 [[ ! $x =~ [0-9]' '+[0-9] ]] || unsupported
 x=${x// /}
 group='^\(([^()]*)\)$'
@@ -62,7 +63,7 @@ pub fn pipeline(payload: &Value, profile: &str) -> Result<String> {
     let header = binding(payload, profile)?;
     let script=format!("/bin/bash -eu -o pipefail <<'CHECK'\nbinding='{header}'\nexpected_unit={}\nexpected_fee={}\n{CHECK}\nCHECK\n",payload["unit"],payload["fee"]);
     Ok(format!(
-        "[jobs.pricing]\ninputs=[\"price.py\"]\ncache=false\ntimeout_secs=10\ncommand={}\n",
+        "[jobs.pricing]\ninputs=[\"price.rs\"]\ncache=false\ntimeout_secs=10\ncommand={}\n",
         Value::String(script)
     ))
 }
@@ -151,8 +152,8 @@ pub(crate) fn fixture(payload: &Value, profile: &str, expression: &str) -> Resul
     // Run the real guest script locally and supply a synthetic transport report.
     let root = tempfile::tempdir()?;
     std::fs::write(
-        root.path().join("price.py"),
-        format!("def total(n):\n    return {expression}\n"),
+        root.path().join("price.rs"),
+        crate::repository::source(expression),
     )?;
     let spec = pipeline(payload, profile)?;
     let script: String = serde_json::from_str(spec.split_once("command=").unwrap().1)?;
@@ -181,7 +182,7 @@ mod tests {
 
     fn sample(expr: &str) -> Value {
         json!({"candidate":"b".repeat(40),"fingerprint":"c".repeat(64),"unit":5,"fee":2,
-               "source_sha256":hash(format!("def total(n):\n    return {expr}\n"))})
+               "source_sha256":hash(crate::repository::source(expr))})
     }
 
     #[test]

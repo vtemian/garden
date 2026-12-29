@@ -8,7 +8,12 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 const MAIN: &str = "refs/heads/main";
-const PREFIX: &str = "def total(n):\n    return ";
+const PREFIX: &str = "pub fn total(n: u32) -> u64 {\n    let n = u64::from(n);\n    ";
+const SUFFIX: &str = "\n}\n";
+
+pub(crate) fn source(expression: &str) -> String {
+    format!("{PREFIX}{expression}{SUFFIX}")
+}
 
 pub struct Repository {
     pub path: PathBuf,
@@ -17,7 +22,7 @@ pub struct Repository {
 pub(crate) fn check_tree(listing: &[u8]) -> Result<()> {
     let id = listing
         .strip_prefix(b"100644 blob ")
-        .and_then(|line| line.strip_suffix(b"\tprice.py\0"))
+        .and_then(|line| line.strip_suffix(b"\tprice.rs\0"))
         .context("Unexpected tree")?;
     hex_id(std::str::from_utf8(id)?, 40)?;
     Ok(())
@@ -78,11 +83,22 @@ impl Repository {
     }
     pub fn expression(&self, sha: &str) -> Result<String> {
         hex_id(sha, 40)?;
-        check_tree(&self.git(&["ls-tree", "-z", sha], "", None)?)?;
-        let bytes = self.git(&["show", &format!("{sha}:price.py")], "", None)?;
+        let listing = self.git(&["ls-tree", "-z", sha], "", None)?;
+        // Historical bases remain readable. Only a reviewed proposal can change the target.
+        let (file, prefix, suffix) = if let Some(id) = listing
+            .strip_prefix(b"100644 blob ")
+            .and_then(|s| s.strip_suffix(b"\tprice.py\0"))
+        {
+            hex_id(std::str::from_utf8(id)?, 40)?;
+            ("price.py", "def total(n):\n    return ", "\n")
+        } else {
+            check_tree(&listing)?;
+            ("price.rs", PREFIX, SUFFIX)
+        };
+        let bytes = self.git(&["show", &format!("{sha}:{file}")], "", None)?;
         Ok(std::str::from_utf8(&bytes)?
-            .strip_prefix(PREFIX)
-            .and_then(|s| s.strip_suffix('\n'))
+            .strip_prefix(prefix)
+            .and_then(|s| s.strip_suffix(suffix))
             .context("Unexpected source")?
             .to_owned())
     }
@@ -121,11 +137,8 @@ impl Repository {
             let raw = String::from_utf8(self.git(args, data, Some(stamp))?)?;
             Ok(hex_id(raw.trim_end(), 40)?.to_owned())
         };
-        let blob = object(
-            &["hash-object", "-w", "--stdin"],
-            &format!("{PREFIX}{expression}\n"),
-        )?;
-        let tree = object(&["mktree"], &format!("100644 blob {blob}\tprice.py\n"))?;
+        let blob = object(&["hash-object", "-w", "--stdin"], &source(expression))?;
+        let tree = object(&["mktree"], &format!("100644 blob {blob}\tprice.rs\n"))?;
         match base {
             Some(parent) => object(
                 &["commit-tree", &tree, "-p", hex_id(parent, 40)?],
@@ -212,7 +225,12 @@ mod tests {
         }
         let (sha, diff) = host.import_proposal(&result, &base, stamp)?;
         assert_eq!(host.head()?, base);
-        assert!(diff.contains("+    return n * 5 + 2"));
+        assert!(diff.contains("+    n * 5 + 2"));
+        assert!(Command::new("rustc")
+            .current_dir(&worker.path)
+            .args(["--crate-type=lib", "--emit=metadata", "price.rs"])
+            .status()?
+            .success());
         host.publish(&sha, &base)?;
         assert_eq!(host.expression(&host.head()?)?, "n * 5 + 2");
         let other = host.commit("1", Some(&base), stamp)?;

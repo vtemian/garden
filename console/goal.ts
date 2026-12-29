@@ -51,7 +51,7 @@ function goalView(t: Task, events: JournalEntry[], parent: Task | undefined, act
   const proof = t.proof;
   const checks = Object.entries(proof?.results || {});
   const logs = events.filter(e => e.data.log).map(e => when(e.at)+"  "+e.data.log).join("\n");
-  const filename = t.diff?.match(/^\+\+\+ b\/(.+)$/m)?.[1] ?? "price.py";
+  const filename = t.diff?.match(/^\+\+\+ b\/(.+)$/m)?.[1] ?? "price.rs";
   const diff = (t.diff || "").split("\n").slice(5);
   const tabs: Record<Tab, string | number> = {Changes:t.diff ? 1 : 0, Checks:checks.length, Activity:events.length, Logs:""};
   const detail: Record<Tab, string> = {
