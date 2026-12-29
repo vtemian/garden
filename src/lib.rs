@@ -37,3 +37,4 @@ pub mod presence;
 pub mod queries;
 pub mod scheduler;
 pub mod signin;
+pub mod web;
