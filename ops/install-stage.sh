@@ -9,6 +9,7 @@ name=${root##*/}
 [[ $root =~ ^/[A-Za-z0-9./_-]+$ && -f $root/edge/config.json && -f garden/static/index.html ]]
 bin=$root/bin/$revision
 [[ -f $bin/garden && -x $bin/garden && ! -L $bin/garden ]]
+[[ $("$bin/garden" revision) == "$revision" && $(cat "$bin/dist/revision") == "$revision" ]]
 for module in console/*.ts; do
     asset=${module##*/}
     [[ -s $bin/dist/${asset%.ts}.js && ! -L $bin/dist/${asset%.ts}.js ]]

@@ -16,6 +16,7 @@ garden=$root/bin/$revision/garden
 [[ $(stat -c %u "$SCRATCH") == "$WORKER_UID" && $(stat -c %u "$root/data") == "$WORKER_UID" ]]
 [[ $(df -B1 --output=avail "$SCRATCH" | tail -1) -gt 16106127360 ]]
 private=(/usr/bin/setpriv --reuid="$WORKER_UID" --regid="$WORKER_GID" --groups="$KVM_GID" --no-new-privs)
+[[ $("${private[@]}" "$garden" revision) == "$revision" ]]
 "${private[@]}" "$garden" check-verifier "$root" "$SCRATCH"
 systemd-run --collect --unit "$SERVICE_NAME" -p NoNewPrivileges=yes -p ProtectSystem=strict \
     -p ProtectHome=yes -p PrivateTmp=yes -p "ReadWritePaths=$root/data" -p "ReadWritePaths=$SCRATCH" \

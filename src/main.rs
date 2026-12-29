@@ -93,7 +93,21 @@ fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let (cmd, rest) = args.split_first().context("Expected a Garden command")?;
     let home = || env::var("GARDEN_HOME").map(PathBuf::from);
+    let built = option_env!("GARDEN_BUILD_REVISION").unwrap_or("development");
+    if built != "development" {
+        ensure!(is_hex(built, 40), "Invalid build revision");
+        if matches!(cmd.as_str(), "web" | "control") {
+            ensure!(
+                garden::queries::revision() == built,
+                "Binary revision mismatch"
+            );
+        }
+    }
     match (cmd.as_str(), rest) {
+        ("revision", []) => {
+            println!("{built}");
+            Ok(())
+        }
         ("web", []) => web::run(&home()?),
         ("control", []) => service::run(&home()?),
         ("worker", []) => garden_worker::worker(),

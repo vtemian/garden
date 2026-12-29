@@ -22,7 +22,10 @@ fn start(root: &Path, role: &str) -> Result<Service> {
     Ok(Service(
         Command::new(env!("CARGO_BIN_EXE_garden"))
             .env("GARDEN_HOME", root)
-            .env("GARDEN_REVISION", "a".repeat(40))
+            .env(
+                "GARDEN_REVISION",
+                option_env!("GARDEN_BUILD_REVISION").unwrap_or("development"),
+            )
             .arg(role)
             .spawn()?,
     ))
@@ -78,6 +81,20 @@ fn enroll(root: &Path, cfg: &Value, arch: &str) -> Result<(Client, Value)> {
     )?;
     assert_eq!(worker.call("heartbeat", pulse)?, "active");
     Ok((worker, json!({"scope":scope})))
+}
+
+#[test]
+fn installer_reads_the_compiled_revision_independent_of_service_settings() -> Result<()> {
+    let result = Command::new(env!("CARGO_BIN_EXE_garden"))
+        .env("GARDEN_REVISION", "b".repeat(40))
+        .arg("revision")
+        .output()?;
+    assert!(result.status.success());
+    assert_eq!(
+        std::str::from_utf8(&result.stdout)?.trim(),
+        option_env!("GARDEN_BUILD_REVISION").unwrap_or("development")
+    );
+    Ok(())
 }
 
 #[test]

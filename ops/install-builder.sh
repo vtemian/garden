@@ -10,6 +10,7 @@ name=${root##*/}
 runner=$root/runner
 garden=$root/bin/$revision/garden
 [[ -f $garden && -x $garden && ! -L $garden ]]
+[[ $("$garden" revision) == "$revision" ]]
 native=$(cat "$runner/native.id")
 [[ $native =~ ^sha256:[0-9a-f]{64}$ ]]
 mkdir -p "$runner/broker" "$runner/data"
