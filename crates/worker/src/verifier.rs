@@ -1,4 +1,7 @@
 //! Host-owned Parcel policy. Parse a small expression grammar without executing source.
+mod decisions;
+pub use decisions::{inspect_evidence, inspect_proposal, reconcile};
+
 use crate::{field, hex_id, zipci, Repository};
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -73,6 +76,8 @@ fn coefficients(expression: &str) -> Option<Linear> {
 pub(crate) fn policy() -> String {
     zipci::hash(concat!(
         include_str!("verifier.rs"),
+        include_str!("verifier/decisions.rs"),
+        include_str!("repository.rs"),
         include_str!("zipci.rs"),
         include_str!("zipci/runner.rs")
     ))
