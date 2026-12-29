@@ -2,7 +2,9 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {HistoryFeed, replay, outcome, phase, type Task, type JournalEntry} from "../history.js";
 
-export function history(): JournalEntry[] {
+import {partition} from "../timeline.js";
+
+function history(): JournalEntry[] {
   const patches: Partial<Task>[] = [
     {stage:"queued", provider:"codex", project:"parcel", goal:{intent:"test"}},
     {stage:"working", operation:"build", worker:"a", expires:30},
@@ -45,4 +47,16 @@ test("reconnect follows the server cursor across filtered events and shorter res
   await feed.poll();
   assert.equal(feed.events.length, 1);
   assert.equal(urls[2], "/api/changes?since=14&goal=goal");
+});
+
+test("timeline clips old runs and partitions the past without counting a future review", () => {
+  const events = history();
+  const review = partition(replay(events),5,8,"");
+  assert.equal(review.needs.length,1);
+  assert.equal(review.tracks.length,2);
+  const past = partition(replay(events,7),1,7,"zipci");
+  assert.equal(past.needs.length,0);
+  assert.equal(past.tracks.length,1);
+  assert.equal(past.tracks[0].end,undefined);
+  assert.equal(partition(replay(events,4),1,4,"").queue.length,1);
 });
