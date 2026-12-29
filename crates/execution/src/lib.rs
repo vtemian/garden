@@ -8,3 +8,4 @@ pub mod egress;
 pub mod native;
 pub mod process;
 pub mod sandbox;
+pub mod signin;
