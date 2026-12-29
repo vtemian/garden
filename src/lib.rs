@@ -33,5 +33,6 @@ pub mod fleet;
 pub mod http;
 pub mod journal;
 pub mod presence;
+pub mod queries;
 pub mod scheduler;
 pub mod signin;
