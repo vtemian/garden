@@ -36,5 +36,6 @@ pub mod journal;
 pub mod presence;
 pub mod queries;
 pub mod scheduler;
+pub mod service;
 pub mod signin;
 pub mod web;
