@@ -144,6 +144,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "form_urlencoded",
+ "garden-execution",
  "garden-worker",
  "hex",
  "httparse",
@@ -156,6 +157,18 @@ dependencies = [
  "serde_json",
  "sha2",
  "subtle",
+ "tempfile",
+]
+
+[[package]]
+name = "garden-execution"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "garden-worker",
+ "libc",
+ "regex",
+ "serde_json",
  "tempfile",
 ]
 
