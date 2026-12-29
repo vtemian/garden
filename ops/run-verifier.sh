@@ -10,23 +10,16 @@ root=$(dirname "$(dirname "$PWD")")
 for id in "$WORKER_UID" "$WORKER_GID" "$KVM_GID"; do
     [[ $id =~ ^[1-9][0-9]*$ ]]
 done
-[[ -c /dev/kvm && -f $root/worker.json && -f garden/worker.py ]]
+garden=$root/bin/$revision/garden
+[[ $PWD == "$root/releases/$revision" && -c /dev/kvm && -f $root/worker.json ]]
+[[ -f $garden && -x $garden && ! -L $garden ]]
 [[ $(stat -c %u "$SCRATCH") == "$WORKER_UID" && $(stat -c %u "$root/data") == "$WORKER_UID" ]]
 [[ $(df -B1 --output=avail "$SCRATCH" | tail -1) -gt 16106127360 ]]
-python3 -I -B - "$root" "$SCRATCH" <<'PY'
-import json,sys
-from pathlib import Path
-root = Path(sys.argv[1])
-cfg = json.loads((root / "worker.json").read_text())
-guest = cfg["zipci"]
-if (cfg["tools"] != ["zipci"] or cfg["runtime"] != guest["profile_id"]
-        or Path(cfg["data"]) != root / "data" or guest["scratch"] != sys.argv[2]):
-    raise SystemExit("Check verification scope, profile and private paths")
-PY
+private=(/usr/bin/setpriv --reuid="$WORKER_UID" --regid="$WORKER_GID" --groups="$KVM_GID" --no-new-privs)
+"${private[@]}" "$garden" check-verifier "$root" "$SCRATCH"
 systemd-run --collect --unit "$SERVICE_NAME" -p NoNewPrivileges=yes -p ProtectSystem=strict \
     -p ProtectHome=yes -p PrivateTmp=yes -p "ReadWritePaths=$root/data" -p "ReadWritePaths=$SCRATCH" \
     -p UMask=0077 -p MemoryMax=512M -p TasksMax=64 -p CPUQuota=100% -p Nice=15 \
     -p DevicePolicy=closed -p 'DeviceAllow=/dev/kvm rw' -p Restart=always -p RestartSec=5 \
     --setenv="GARDEN_WORKER=$root/worker.json" --working-directory="$PWD" \
-    /usr/bin/setpriv --reuid="$WORKER_UID" --regid="$WORKER_GID" --groups="$KVM_GID" \
-    --no-new-privs /usr/bin/python3 -B -m garden.worker
+    "${private[@]}" "$garden" worker
