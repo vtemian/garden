@@ -1,10 +1,14 @@
-function gates(items) {
+import type {Gate, Task} from "./history.js";
+import {closed, icon, toolName} from "./navigation.js";
+import {$, escape, labels, send, title} from "./ui.js";
+
+export function gates(items: Gate[]) {
   return items.map(g => `<div class="criterion">${icon(g.kind === "human" ? "eye" : "shield")}
     <span><b>${escape(g.check)}</b><small>${escape(g.evidence)}</small></span>
     <span>${g.kind === "human" ? "Human review" : "Deterministic"}</span></div>`).join("");
 }
 
-function definitionView(t) {
+export function definitionView(t: Task) {
   const d = t.definition;
   const question = t.stage === "clarify";
   const open = question || t.stage === "definition";
@@ -31,45 +35,30 @@ function definitionView(t) {
       <span>${actions}</span></div></form>`;
 }
 
-function bindDefinition(t) {
-  const form = $("#definition");
-  if (!form) return;
-  const field = form.elements.answer;
-  if (field) field.onkeydown = e => {
+export function bindDefinition(t: Task) {
+  const form = $<HTMLFormElement>("#definition");
+  const field = form.querySelector<HTMLInputElement>("[name=answer]");
+  if (!field) return;
+  field.onkeydown = e => {
     if (e.key === "Enter") {
       e.preventDefault();
-      form.requestSubmit(form.querySelector('[value="refine"]'));
+      form.requestSubmit(form.querySelector<HTMLButtonElement>('[value="refine"]'));
     }
   };
-  if ($("#refine")) $("#refine").onclick = () => {
+  const refine = form.querySelector<HTMLButtonElement>("#refine");
+  if (refine) refine.onclick = () => {
     $(".answer").hidden = false;
-    $("#refine").parentElement.hidden = true;
+    if (refine.parentElement) refine.parentElement.hidden = true;
     field.focus();
   };
   form.onsubmit = event => {
     event.preventDefault();
-    let value = event.submitter?.value;
+    const value = event.submitter instanceof HTMLButtonElement ? event.submitter.value : undefined;
     if (value === "confirm" && t.stage === "definition" && $(".answer").hidden) {
       send(form, {task:t.id, version:t.version, action:"confirm"});
       return;
     }
-    const text = value === "refine" || !value ? field.value.trim() : t.choices[Number(value)];
+    const text = value === "refine" || !value ? field.value.trim() : t.choices?.[Number(value)];
     if (text) send(form, {task:t.id, version:t.version, action:"refine", text});
   };
-}
-
-function newGoal() {
-  $("#intent").value = "";
-  $("#create").dataset.request = crypto.randomUUID();
-  chosenAgent = data.worker.providers[0] || "";
-  const ready = fleet.workers.filter(w => eligible(w, chosenAgent));
-  chosenWorker = ready.length === 1 ? ready[0].id : undefined;
-  toggleAgents(false);
-  $("#create").onsubmit = event => {
-    event.preventDefault();
-    const intent = $("#intent").value.trim();
-    if (intent && agentAvailable()) send(event.target, {action:"define", intent, provider:chosenAgent,
-      requested_builder:chosenWorker});
-  };
-  requestAnimationFrame(() => $("#intent").focus());
 }

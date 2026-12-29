@@ -1,3 +1,6 @@
+import {phase, type Stage, type Task, type Tool} from "./history.js";
+import {$, data, escape, labels, short, title, type WorkerInfo} from "./ui.js";
+
 const paths = {
   up:"M6 15L12 9L18 15", prompt:"M5 6L11 12L5 18M13 18H19",
   login:"M14 4H20V20H14M3 12H16M11 7L16 12L11 17",
@@ -33,37 +36,44 @@ const paths = {
   lock: "M5 10H19V21H5ZM8 10V7A4 4 0 1 1 16 7V10M12 14V17",
   filters: "M2 6H5M10 6H22M2 18H14M19 18H22M10 6A2.5 2.5 0 1 1 5 6A2.5 2.5 0 1 1 10 6M19 18A2.5 2.5 0 1 1 14 18A2.5 2.5 0 1 1 19 18",
 };
-function icon(key, size = 18) {
+export type Icon = keyof typeof paths;
+export const hardware = (arch: WorkerInfo["arch"]) => arch === "arm64" ?
+  '<svg width="40" height="40" viewBox="0 0 40 40"><path d="M2 17L10 7Q11 6 13 6H29Q31 6 32 7L38 17" fill="#D3DDD9" stroke="#264C43" stroke-width="1.8" stroke-linejoin="round"/><rect x="1" y="16" width="38" height="15" rx="3" fill="#264C43"/><path stroke="#D8E6E0" stroke-width="1.4" d="M5 20v7 M8 20v7 M11 20v7 M14 20v7 M17 20v7 M20 20v7 M23 20v7"/><circle cx="33" cy="24" r="1.5" fill="#D3E5D7"/></svg>' :
+  '<svg width="40" height="40" viewBox="0 0 40 40"><rect x="2" y="6" width="36" height="12" rx="1.5" fill="#394858"/><path stroke="#F3F6F7" stroke-width="2" d="M5 12h3 M10 12h3"/><path stroke="#B6C5CB" stroke-width="1.5" d="M22 9v6 M25 9v6 M28 9v6 M31 9v6 M34 9v6"/><rect x="2" y="21" width="36" height="12" rx="1.5" fill="#394858"/><path stroke="#F3F6F7" stroke-width="2" d="M5 27h3 M10 27h3"/><path stroke="#B6C5CB" stroke-width="1.5" d="M22 24v6 M25 24v6 M28 24v6 M31 24v6 M34 24v6"/></svg>';
+
+export function icon(key: Icon, size = 18) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
 }
-const duration = seconds => {
+export const duration = (seconds: number) => {
   const s = Math.max(0, Math.floor(seconds));
   if (s >= 3600) return Math.floor(s/3600) + "h " + Math.floor(s/60%60) + "m";
   return (s >= 60 ? Math.floor(s/60) + "m " : "") + s%60 + "s";
 };
-const toolName = tool => ({codex:"Codex", claude:"Claude Code", zipci:"ZipCI"})[tool];
-const closed = new Set(["landed","cancelled","failed","stale","rejected"]);
+export const toolName = (tool: Tool) => ({codex:"Codex", claude:"Claude Code", zipci:"ZipCI"})[tool];
+export const closed = new Set<Stage>(["landed","cancelled","failed","stale","rejected"]);
 
-function indicator(t) {
+function indicator(t: Task) {
   const label = labels[phase(t)];
-  const shape = {definition:"eye", clarify:"question", waiting:"question", landed:"branch", cancelled:"ban", stale:"retry",
-    rejected:"cross", failed:"cross", queued:"clock", repair:"retry", checking:"shield"}[t.stage];
+  const shapes: Partial<Record<Stage, Icon>> = {definition:"eye", clarify:"question", waiting:"question", landed:"branch", cancelled:"ban", stale:"retry",
+    rejected:"cross", failed:"cross", queued:"clock", repair:"retry", checking:"shield"};
+  const shape = shapes[t.stage];
   const mark = shape ? icon(shape, 16) : t.stage === "review" ? label : '<span class="spinner"></span>';
   return `<span class="indicator is-${t.stage}" title="${label}" aria-label="${label}">${mark}</span>`;
 }
 
-const folded = new Set(), expanded = new Set();
-function sidebar(tasks, active) {
-  const query = $("#find").value.toLowerCase().trim();
-  const projects = new Map();
+const folded = new Set<string>(), expanded = new Set<string>();
+export function sidebar(tasks: Task[], active?: string) {
+  const query = $<HTMLInputElement>("#find").value.toLowerCase().trim();
+  const projects = new Map<string, Task[]>();
   for (const t of tasks.slice().reverse()) {
     const key = t.project;
     if (query && ![key, title(t), t.id, t.provider, labels[phase(t)]].join(" ").toLowerCase().includes(query)) continue;
-    if (!projects.has(key)) projects.set(key, []);
-    projects.get(key).push(t);
+    const goals = projects.get(key) ?? [];
+    goals.push(t);
+    projects.set(key, goals);
   }
-  $("#count").textContent = tasks.filter(t => !closed.has(t.stage)).length;
+  $("#count").textContent = String(tasks.filter(t => !closed.has(t.stage)).length);
   $("#goals").innerHTML = [...projects].map(([key, goals]) => {
     const full = expanded.has(key) || query;
     const visible = full ? goals : goals.filter((t, j) => j < 8 || t.id === active);
@@ -74,19 +84,24 @@ function sidebar(tasks, active) {
         (!query && goals.length > 8 ? `<button class="more" data-more="${escape(key)}">Show ${full ? "less" : "more"}</button>` : ""));
   }).join("") || (query ? "<small>No matches</small>" : "");
 }
-function initNavigation() {
-  document.querySelectorAll("[data-icon]").forEach(node => node.insertAdjacentHTML("afterbegin", icon(node.dataset.icon, 19)));
+export function initNavigation() {
+  document.querySelectorAll<HTMLElement>("[data-icon]").forEach(node => {
+    const key = node.dataset.icon;
+    if (key && Object.hasOwn(paths, key)) node.insertAdjacentHTML("afterbegin", icon(key as Icon, 19));
+  });
   const redraw = () => data && sidebar(data.tasks, location.hash.slice(1));
   $("#goals").onclick = event => {
+    if (!(event.target instanceof Element)) return;
     const button = event.target.closest("button");
     if (!button) return;
     const {folder, more} = button.dataset, set = folder ? folded : expanded, key = folder || more;
+    if (!key) return;
     if (set.has(key)) set.delete(key); else set.add(key);
     redraw();
   };
   $("#find").oninput = redraw;
   $("#search").onclick = () => {
-    const field = $("#find");
+    const field = $<HTMLInputElement>("#find");
     field.hidden = !field.hidden;
     if (field.hidden) { field.value = ""; redraw(); } else field.focus();
   };

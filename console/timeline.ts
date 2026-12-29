@@ -1,7 +1,11 @@
-let span = 1800, paused = null, filter = "", moreRuns = 24;
+import {phase, replay, type JournalEntry, type Task, type Run, type Snapshot, type Tool} from "./history.js";
+import {closed, duration, hardware, icon, toolName} from "./navigation.js";
+import {$, data, escape, fleet, labels, overview, title, when} from "./ui.js";
+
+let span = 1800, paused: number | null = null, filter: Tool | "" = "", moreRuns = 24;
 const markedTime = () => paused ?? data.now;
-function partition(view, start, end, tool) {
-  const match = t => !tool || t.provider === tool || (tool === "zipci" && t.operation === "verify");
+export function partition(view: Snapshot, start: number, end: number, tool: Tool | "") {
+  const match = (t: Task) => !tool || t.provider === tool || (tool === "zipci" && t.operation === "verify");
   const needs = [], queue = [], finished = [];
   for (const t of view.tasks.slice().reverse()) {
     if (!match(t)) continue;
@@ -14,7 +18,7 @@ function partition(view, start, end, tool) {
   return {needs, queue, tracks, finished};
 }
 
-function decisions(list) {
+function decisions(list: Task[]) {
   return list.map(t => {
     const question = ["waiting","clarify"].includes(t.stage);
     const hint = question ? t.question : t.stage === "review" ? "Checks passed" : labels[t.stage];
@@ -25,12 +29,12 @@ function decisions(list) {
   }).join("");
 }
 
-function track(run, t, from, to) {
+function track(run: Run, t: Task, from: number, to: number) {
   const start = Math.max(run.start, from), end = Math.min(run.end ?? to, to);
   const x = 100*(start-from)/(to-from), width = Math.max(.5,100*(end-start)/(to-from));
-  const result = run.end ? labels[run.result] : "Working";
+  const result = run.result ? labels[run.result] : "Working";
   const label = `${title(t)} · ${result} · ${duration(end-run.start)}`;
-  const state = !run.end ? "live" : ["review","checking","landed"].includes(run.result) ? "past" : "stopped";
+  const state = !run.end ? "live" : ["review","checking","landed"].includes(run.result ?? "") ? "past" : "stopped";
   return `<a href="#${t.id}" class="track ${state}" title="${label}" aria-label="${label}">
     <svg viewBox="0 0 100 35" preserveAspectRatio="none" aria-hidden="true">
       <rect x="${x}" width="${width}" height="35"/>
@@ -40,12 +44,13 @@ function track(run, t, from, to) {
     <code>${run.end ? result+" · " : ""}${duration(end-run.start)}</code></a>`;
 }
 
-function lanes(view, tracks, from, to) {
-  const groups = new Map();
+function lanes(view: Snapshot, tracks: Run[], from: number, to: number) {
+  const groups = new Map<string, Run[]>();
   for (const run of tracks.slice(0,moreRuns)) {
     const key = run.tool + "/" + run.zone;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(run);
+    const group = groups.get(key) ?? [];
+    group.push(run);
+    groups.set(key, group);
   }
   let html = "";
   for (const group of groups.values()) {
@@ -53,13 +58,13 @@ function lanes(view, tracks, from, to) {
       worker.id === first.zone || worker.verifier === first.zone);
     html += `<div class="lane"><div><b>${toolName(first.tool)}</b> <code>${group.filter(r=>!r.end).length}</code>
       <p>${w ? hardware(w.arch) : ""} ${escape(first.worker || "Legacy")}</p></div>
-      <div class="runs">${group.map(run => track(run,view.jobs.get(run.task),from,to)).join("")}</div></div>`;
+      <div class="runs">${group.map(run => track(run,view.jobs.get(run.task)!,from,to)).join("")}</div></div>`;
   }
   return html + (tracks.length > moreRuns ? `<button id="moreRuns">Show more · ${tracks.length-moreRuns}</button>` : "");
 }
 
-function waveform(events, from, to) {
-  const bins = Array(160).fill(0);
+function waveform(events: JournalEntry[], from: number, to: number) {
+  const bins = Array<number>(160).fill(0);
   for (const e of events) {
     if (e.at >= from && e.at <= to && e.data.stage) bins[Math.min(159, Math.floor(160*(e.at-from)/(to-from)))]++;
   }
@@ -75,10 +80,10 @@ function timeline() {
   const latest = history.findLast(e => e.at <= to && e.data.stage && view.jobs.has(e.task));
   const ticks = Array.from({length:7},(_,j) =>
     `<code>${j === 6 && paused === null ? "Now" : when(from+span*j/6).slice(0,5)}</code>`).join("");
-  const links = items => items.map(t =>
+  const links = (items: Task[]) => items.map(t =>
     `<a href="#${t.id}">${icon(t.stage === "landed" ? "branch" : "clock",15)} ${title(t)}
     ${t.stage !== "queued" ? " · "+labels[t.stage] : ""}</a>`).join("");
-  const section = (name,list) => list.length ? `<div class="lane queue"><h3>${name} <code>${list.length}</code></h3>
+  const section = (name: string, list: Task[]) => list.length ? `<div class="lane queue"><h3>${name} <code>${list.length}</code></h3>
     <div>${links(list)}</div></div>` : "";
   $("#activity").innerHTML = `${needs.length ? `<div class="needs"><h3>Needs you <code>${needs.length}</code></h3>
     ${decisions(needs)}</div>` : ""}
@@ -86,15 +91,16 @@ function timeline() {
       <div>${ticks}</div></div>
     ${lanes(view,tracks,from,to) || "<p>No runs in this interval.</p>"}
     ${section("Queued",queue)}${section("Closed",finished)}`;
-  $("#latest").innerHTML = latest ?
-    `<code>${when(latest.at)}</code> <a href="#${latest.task}">${title(view.jobs.get(latest.task))} · ${labels[phase(view.jobs.get(latest.task))]} ${icon("arrow",16)}</a>` :
+  const job = latest && view.jobs.get(latest.task);
+  $("#latest").innerHTML = latest && job ?
+    `<code>${when(latest.at)}</code> <a href="#${latest.task}">${title(job)} · ${labels[phase(job)]} ${icon("arrow",16)}</a>` :
     "Start a goal to see its progress.";
   $("#pause").innerHTML = icon(paused === null ? "pause" : "play");
   $("#pause").ariaLabel = paused === null ? "Pause timeline" : "Resume live timeline";
   $("#live").textContent = paused === null ? "● Live" : "Replay · "+when(to);
 }
 
-function initTimeline() {
+export function initTimeline() {
   $("#timeline").innerHTML = `<div class="row"><h2>All goals <span id="live"></span></h2>
     <div class="tools">${icon("filters")}<select id="tool" aria-label="Filter runs">
     <option value="">Filters</option><option value="codex">Codex</option><option value="claude">Claude Code</option>
@@ -107,20 +113,29 @@ function initTimeline() {
     <div class="lane"><label for="seek">${icon("retry",16)} Replay</label>
     <div class="scrub"><div id="wave"></div><input id="seek" type="range" min="0" max="1000" value="1000"></div>
     </div></div>`;
-  $("#tool").onchange = e => { filter = e.target.value; moreRuns = 24; timeline(); };
-  $("#range").onchange = e => { span = +e.target.value; paused = null; updateTimeline(); };
+  const tool = $<HTMLSelectElement>("#tool");
+  tool.onchange = () => {
+    const value = tool.value;
+    if (value !== "" && value !== "claude" && value !== "codex" && value !== "zipci") return;
+    filter = value;
+    moreRuns = 24;
+    timeline();
+  };
+  const range = $<HTMLSelectElement>("#range");
+  range.onchange = () => { span = +range.value; paused = null; updateTimeline(); };
   $("#pause").onclick = () => { paused = paused === null ? data.now : null; updateTimeline(); };
-  $("#activity").onclick = e => { if (e.target.id === "moreRuns") { moreRuns += 24; timeline(); } };
-  $("#seek").oninput = e => {
-    paused = +e.target.value === 1000 ? null : +e.target.dataset.end - span*(1-e.target.value/1000);
+  $("#activity").onclick = e => { if (e.target instanceof Element && e.target.id === "moreRuns") { moreRuns += 24; timeline(); } };
+  const seek = $<HTMLInputElement>("#seek");
+  seek.oninput = () => {
+    paused = +seek.value === 1000 ? null : Number(seek.dataset.end) - span*(1-Number(seek.value)/1000);
     timeline();
   };
 }
 
-function updateTimeline() {
+export function updateTimeline() {
   if (paused !== null) return timeline();
-  $("#seek").dataset.end = data.now;
-  $("#seek").value = 1000;
+  $("#seek").dataset.end = String(data.now);
+  $<HTMLInputElement>("#seek").value = "1000";
   $("#wave").innerHTML = waveform(overview.events, data.now-span, data.now);
   timeline();
 }
