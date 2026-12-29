@@ -9,6 +9,7 @@ resolver = "2"
 
 [dependencies]
 anyhow = "1"
+regex = "1"
 hex = "0.4"
 indexmap = "2"
 rand = "0.8"
