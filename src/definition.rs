@@ -43,8 +43,10 @@ pub fn propose(goal: &Value, raw: &str) -> Result<Value> {
     let mut amounts = Vec::new();
     for m in Regex::new("[0-9]+")?.find_iter(&answers) {
         let before = answers[..m.start()].chars().next_back();
-        let after = answers[m.end()..].chars().next();
-        if !matches!(before, Some('-' | '.')) && after != Some('.') {
+        let decimal = answers[m.end()..]
+            .strip_prefix('.')
+            .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit()));
+        if !matches!(before, Some('-' | '.')) && !decimal {
             amounts.push(m.as_str().to_string());
         }
     }
@@ -122,6 +124,14 @@ pub fn decide(job: &Value, action: &str, answer: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sentence_punctuation_is_distinct_from_a_fraction() -> Result<()> {
+        for (fee, stage) in [("3.", "definition"), ("3.5", "clarify")] {
+            let goal = json!({"intent":format!("Charge 7 per parcel plus {fee}"),"dialogue":[]});
+            assert_eq!(propose(&goal, r#"{"unit":7,"fee":3}"#)?["stage"], stage);
+        }
+        Ok(())
+    }
     #[test]
     fn amounts_require_distinct_explicit_mentions() -> Result<()> {
         for intent in ["7 per parcel", "no amounts", "7.2 and -7", "7 and 17"] {
