@@ -58,6 +58,7 @@ pub fn reconcile(
     job: &Value,
     landed: &HashSet<String>,
     policies: &Value,
+    current: &mut Option<String>,
 ) -> Result<Option<(String, Value)>> {
     let approved = job["stage"] == "landing";
     if !approved && job["stage"] != "review" {
@@ -65,7 +66,11 @@ pub fn reconcile(
     }
     let sha = field(job, "candidate")?;
     let base = field(job, "base")?;
-    let head = repo.head()?;
+    // The writer owns this cache for one pass. Publishing still uses Git's compare-and-swap.
+    if current.is_none() {
+        *current = Some(repo.head()?);
+    }
+    let head = current.as_deref().unwrap();
     let proof = &job["proof"];
     let stale = |kind: &str, reason: &str| {
         Ok(Some((
@@ -117,6 +122,7 @@ pub fn reconcile(
         return stale("invalidated", "Verdict changed");
     }
     repo.publish(sha, base)?;
+    *current = Some(sha.to_owned());
     Ok(Some((
         "landed".into(),
         json!({"stage":"landed","landed":sha}),
@@ -205,8 +211,12 @@ mod tests {
         let mut job = verified(&repo, "5*n+2")?;
         let policies = json!({"parcel":{"profile":job["profile"]}});
         let mut landed = HashSet::new();
+        let mut current = None;
         assert_eq!(job["stage"], "review");
-        assert!(reconcile(&repo, &job, &landed, &policies)?.is_none());
+        for _ in 0..1000 {
+            assert!(reconcile(&repo, &job, &landed, &policies, &mut current)?.is_none());
+        }
+        assert_eq!(current.as_deref(), job["base"].as_str());
         job["stage"] = json!("landing");
         job["approved"] = job["proof"]["id"].clone();
         for path in ["/answer", "/approved", "/proof/evidence/status", "/profile"] {
@@ -214,23 +224,30 @@ mod tests {
             changed["answer"] = json!("");
             *changed.pointer_mut(path).unwrap() = json!("changed");
             assert_eq!(
-                reconcile(&repo, &changed, &landed, &policies)?.unwrap().0,
+                reconcile(&repo, &changed, &landed, &policies, &mut current)?
+                    .unwrap()
+                    .0,
                 "invalidated"
             );
         }
         assert_eq!(job["base"], repo.head()?);
         assert_eq!(
-            reconcile(&repo, &job, &landed, &policies)?.unwrap().0,
+            reconcile(&repo, &job, &landed, &policies, &mut current)?
+                .unwrap()
+                .0,
             "landed"
         );
         assert_eq!(job["candidate"], repo.head()?);
+        assert_eq!(current.as_deref(), job["candidate"].as_str());
         job["proof"]["inputs"]["policy"] = json!("previous");
-        let (kind, patch) = reconcile(&repo, &job, &landed, &policies)?.unwrap();
+        let (kind, patch) = reconcile(&repo, &job, &landed, &policies, &mut None)?.unwrap();
         assert_eq!(kind, "recovered");
         assert_eq!(patch["reason"], "Landed under previous verifier");
         landed.insert(repo.head()?);
         assert_eq!(
-            reconcile(&repo, &job, &landed, &policies)?.unwrap().1["stage"],
+            reconcile(&repo, &job, &landed, &policies, &mut current)?
+                .unwrap()
+                .1["stage"],
             "stale"
         );
         Ok(())

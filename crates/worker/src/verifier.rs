@@ -73,14 +73,17 @@ fn coefficients(expression: &str) -> Option<Linear> {
     formula.0.is_empty().then_some(result)
 }
 
-pub(crate) fn policy() -> String {
-    zipci::hash(concat!(
-        include_str!("verifier.rs"),
-        include_str!("verifier/decisions.rs"),
-        include_str!("repository.rs"),
-        include_str!("zipci.rs"),
-        include_str!("zipci/runner.rs")
-    ))
+pub(crate) fn policy() -> &'static str {
+    static POLICY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    POLICY.get_or_init(|| {
+        zipci::hash(concat!(
+            include_str!("verifier.rs"),
+            include_str!("verifier/decisions.rs"),
+            include_str!("repository.rs"),
+            include_str!("zipci.rs"),
+            include_str!("zipci/runner.rs")
+        ))
+    })
 }
 
 fn binding(repo: &Repository, job: &Value, sha: &str, fp: &str) -> Result<Value> {

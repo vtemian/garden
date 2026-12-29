@@ -69,10 +69,15 @@ impl Control {
                 .filter(|j| j["stage"] == "landed")
                 .filter_map(|j| j["landed"].as_str().map(String::from))
                 .collect();
+            let mut current = None;
             for id in tx.tasks.keys().cloned().collect::<Vec<_>>() {
-                if let Some((kind, patch)) =
-                    verifier::reconcile(&self.repo, tx.job(&id)?, &landed, &self.policies)?
-                {
+                if let Some((kind, patch)) = verifier::reconcile(
+                    &self.repo,
+                    tx.job(&id)?,
+                    &landed,
+                    &self.policies,
+                    &mut current,
+                )? {
                     if let Some(sha) = patch["landed"].as_str() {
                         landed.insert(sha.into());
                     }
