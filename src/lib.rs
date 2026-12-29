@@ -31,3 +31,4 @@ pub mod definition;
 pub mod fleet;
 pub mod journal;
 pub mod presence;
+pub mod scheduler;
