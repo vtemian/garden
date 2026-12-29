@@ -1,6 +1,8 @@
 //! Private Garden worker protocols and the independent Parcel verification adapter.
 pub mod client;
+mod daemon;
 pub use client::tls_config;
+pub use daemon::worker;
 mod repository;
 pub use repository::Repository;
 
@@ -21,6 +23,7 @@ fn hex_id(id: &str, len: usize) -> Result<&str> {
     );
     Ok(id)
 }
+pub mod assignment;
 pub mod metrics;
 pub mod verifier;
 pub mod zipci;
