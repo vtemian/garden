@@ -201,7 +201,17 @@ impl Profile {
     }
 }
 
-pub fn remove(name: &str) -> Result<()> {
+pub(crate) fn remove(name: &str) -> Result<()> {
+    ensure!(
+        [
+            ("garden-model-", 32),
+            ("garden-turn-", 32),
+            ("garden-signin-", 24)
+        ]
+        .iter()
+        .any(|(prefix, len)| name.strip_prefix(prefix).is_some_and(|id| hex(id, *len))),
+        "unexpected container name"
+    );
     let output = Command::new("timeout")
         .args(["-k", "2", "8", "docker", "rm", "-f", name])
         .stdin(Stdio::null())
@@ -278,6 +288,8 @@ mod tests {
         let file = tempfile::NamedTempFile::new()?;
         std::fs::write(file.path(), "other")?;
         assert!(reap(file.path()).is_err());
+        assert!(remove("fixture").is_err());
+        assert!(remove("garden-turn-unrelated").is_err());
         assert!(file.path().exists());
         assert!(hex(&nonce(16)?, 32));
         Ok(())
