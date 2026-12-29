@@ -1,0 +1,15 @@
+[package]
+name = "garden-worker"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+serde_json = "1"
+sha2 = "0.10"
+getrandom = { version = "0.4", features = ["std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustix = { version = "1", features = ["fs", "process"] }
+tempfile = "3"

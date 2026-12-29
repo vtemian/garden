@@ -9,6 +9,9 @@ resolver = "2"
 
 [dependencies]
 anyhow = "1"
+garden-worker = { path = "crates/worker" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustix = { version = "1", features = ["fs", "process", "event"] }
 httparse = "1"
 sha2 = "0.10"
 subtle = "2"
