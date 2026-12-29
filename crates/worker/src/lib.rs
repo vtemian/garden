@@ -25,5 +25,6 @@ fn hex_id(id: &str, len: usize) -> Result<&str> {
 }
 pub mod assignment;
 pub mod metrics;
+pub mod release;
 pub mod verifier;
 pub mod zipci;

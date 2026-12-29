@@ -23,10 +23,10 @@ grep -q "^$sha " heads
 git -C repo cat-file blob "$sha:zipci.toml" > pipeline.toml
 check_space
 "$ZIPCI_BIN" server doctor --profile "$ZIPCI_PROFILE" --json > doctor
-python3 -B -c 'import json,sys; sys.exit(0 if json.load(open("doctor"))["ok"] is True else 1)'
+jq -e '.ok == true' doctor >/dev/null
 timeout -k 2 45 "$ZIPCI_BIN" client run --repo repo --rev "$sha" --pipeline pipeline.toml --json \
     --jobs 1 --profile "$ZIPCI_PROFILE" --state state --artifacts artifacts > report
 check_space
-python3 -B -c 'import json, pathlib
-print(json.dumps(dict(profile=json.load(open("doctor"))["profile"], report=json.load(open("report")),
-                      proof=pathlib.Path("artifacts/garden/proof").read_text())))'
+jq -enc --slurpfile doctor doctor --slurpfile report report --rawfile proof artifacts/garden/proof '
+    select(($doctor | length) == 1 and ($report | length) == 1 and ($proof | length) > 0) |
+    {profile: $doctor[0].profile, report: $report[0], proof: $proof}'
