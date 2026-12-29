@@ -1,4 +1,7 @@
 //! Verify an immutable source archive against a receipt delivered over the trusted ZipCI channel.
+mod adapters;
+pub use adapters::*;
+
 use crate::{field, hex_id, zipci};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
