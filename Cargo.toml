@@ -1,0 +1,22 @@
+[package]
+name = "garden"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+resolver = "2"
+
+[dependencies]
+anyhow = "1"
+hex = "0.4"
+indexmap = "2"
+rand = "0.8"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+strip = true
