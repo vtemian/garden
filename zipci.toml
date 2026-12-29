@@ -5,8 +5,15 @@ timeout_secs = 10
 command = '''
 /bin/bash -eu -o pipefail <<'CHECK'
 export LC_ALL=C
+[[ -s src/main.rs && -s Cargo.lock && -s console/app.ts && -s package-lock.json ]]
 for script in ops/*.sh; do bash -n "$script"; done
 find . -type f | sort | while read -r file; do
+    case "$file" in
+        ./src/*.rs|./crates/*.rs|./tests/*.rs|./console/*.ts) ;;
+        ./garden/static/*.html|./garden/static/*.css|./ops/*.sh|./runtime/Dockerfile*) ;;
+        ./.gitignore|./*.md|./*.toml|./Cargo.lock|./package*.json|./tsconfig*.json) ;;
+        *) echo "Unexpected Garden source file $file" >&2; exit 1 ;;
+    esac
     mode=100644
     if [[ -x "$file" ]]; then mode=100755; fi
     sum=$(sha256sum "$file")
