@@ -15,7 +15,7 @@ done
 [[ $(stat -c %u "$root/runner") == "$WORKER_UID" ]]
 [[ $(df -B1 --output=avail "$root" | tail -1) -gt 16106127360 ]]
 private=(/usr/bin/setpriv --reuid="$WORKER_UID" --regid="$WORKER_GID" --no-new-privs)
-"${private[@]}" --groups="$DOCKER_GID" /bin/bash ops/install-builder.sh check
+HOME="$root/runner" "${private[@]}" --groups="$DOCKER_GID" /bin/bash ops/install-builder.sh check
 for role in relay broker builder; do
     if systemctl is-active --quiet "$name-$role"; then
         echo "Drain the worker and stop its units before upgrading." >&2

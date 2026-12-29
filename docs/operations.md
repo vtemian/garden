@@ -2,7 +2,7 @@
 
 ## Scope and trust
 
-Use Python 3.12, Git, Bash, systemd and Linux. The control process owns one disposable Parcel repository. Use a dedicated account with a private directory named `garden-<instance>`, mode 0700. Use an account with lingering user services for a deployment that must survive logout. Keep the operator socket on that server. A trusted controller can forward it to a loopback port with SSH and disconnect without affecting jobs.
+Use Linux with Git, Bash, coreutils, curl, OpenSSL, jq and systemd. The builder also needs Docker. The control process owns one disposable Parcel repository. Use a dedicated account with a private directory named `garden-<instance>`, mode 0700. Use an account with lingering user services for a deployment that must survive logout. Keep the operator socket on that server. A trusted controller can forward it to a loopback port with SSH and disconnect without affecting jobs.
 
 Anyone who can reach the forwarded port on the client has operator access. Use a single-user client and close the forward when finished. Host, Origin and the custom command header protect browser requests. There is no password login or per-user authorization. Never publish this socket or put an unrestricted HTTP proxy in front of it. Keep the worker endpoint on an ACL-restricted private overlay. Permit only designated worker nodes and the deployment probe.
 
@@ -14,13 +14,14 @@ Keep these directories outside the source checkout under the instance root.
 
 | Path | Contents |
 | --- | --- |
-| `edge/` | `config.json`, TLS certificate `server.pem` and private `server.key` readable only by the service account |
+| `edge/` | `config.json`, private CA (`server.pem`, `server.key`) and TLS listener (`listener.pem`, `listener.key`) with restricted key access |
 | `state/` | SQLite journal and WAL, bare `parcel.git`, locks, pulse, private socket |
 | `receipts/` | Authenticated release reports and installation markers by full Git SHA |
 | `releases/<sha>/` | Exact extraction of `git archive` for one reviewed revision |
+| `bin/<sha>/` | Reviewed architecture-specific `garden` binary, plus `dist/` on the web host |
 | `runner/` | Optional co-located build broker, separate from the operator socket and state |
 
-Generate the TLS private key on the server. Issue a certificate with the actual listener IP in the SAN. Give workers only the public trust certificate through a trusted installation channel. Monitor expiry and rotate trust on both ends before switching certificates. The listener accepts loopback and private overlay addresses in 100.64.0.0/10. Example configuration with placeholders follows.
+Generate the CA private key on the server. With `edge/config.json` in place, run `bash ops/issue-listener.sh /absolute/path/to/edge` to sign a 180-day leaf for the actual listener IP. The script refuses to overwrite an existing key or certificate. For an existing private CA, keep `server.pem` and `server.key` and issue the leaf before upgrading. Keep the CA key offline after issuance. Give workers only the public trust certificate `server.pem` through a trusted installation channel. Monitor expiry and rotate trust on both ends before switching certificates. The listener accepts loopback and private overlay addresses in 100.64.0.0/10. Example configuration with placeholders follows.
 
 ```json
 {
@@ -40,7 +41,7 @@ Each daemon generates its own enrollment secret and independent runtime credenti
 
 ### Linux builders
 
-Use `runtime/Dockerfile` on ARM64. For AMD64 run `docker buildx build --platform linux/amd64 --load --iidfile "$runner/native.id" -f runtime/Dockerfile.amd64 runtime` instead of the ARM64 build below. The AMD64 image can be assembled on ARM64. Transfer only the image, confirm its ID and run `codex --version` and `claude --version` on the target architecture. Both recipes pin native OpenAI Codex and Anthropic Claude Code releases. Both share the same image and one serialized build slot. Use the same `releases/<sha>` layout on the builder. Keep the public certificate in `runner/ca.pem` and a Python 3.12 or newer Docker image ID in `runner/daemon.id`.
+Use `runtime/Dockerfile` on ARM64. For AMD64 run `docker buildx build --platform linux/amd64 --load --iidfile "$runner/native.id" -f runtime/Dockerfile.amd64 runtime` instead of the ARM64 build below. The AMD64 image can be assembled on ARM64. Transfer only the image, confirm its ID and run `codex --version` and `claude --version` on the target architecture. Both recipes pin native OpenAI Codex and Anthropic Claude Code releases. Both share the same image and one serialized build slot. Use the same `releases/<sha>` layout on the builder. Keep the public CA in `runner/ca.pem`. The isolated daemon uses the native image with the Rust executable mounted read-only.
 
 Run these commands from the checked release on the Linux builder as the service user. The status command also creates the empty profile directories. After pairing, enable sign-in from Garden as described below.
 
@@ -74,7 +75,7 @@ Use the native ID without its prefix in `runner/worker.json`.
 
 Run `bash ops/install-builder.sh`. On a change of runtime ID or tools, first drain the old worker. Once idle, stop the old builder, revoke its identity and move its private identity directory aside on the same host. Install the new builder and pair it through Compute. The daemon has a private identity directory, read-only code, a broker socket and a relay to one TLS destination. It sees the availability of each approved CLI. Only the trusted launcher and broker have Docker access.
 
-On a system without a user service manager, use `bash ops/run-builder.sh` instead. Give the service a dedicated non-root UID and GID with a private `runner` directory. Keep the release root-owned and allow the isolated checkout user to read `garden/` inside its mount. Set `WORKER_UID`, `WORKER_GID` and `DOCKER_GID` for the administrator's launch command. The launcher drops privileges before starting the relay, broker and Docker client. These transient system services restart on exit but require relaunch after reboot. Stop only that instance's `-builder`, `-broker` and `-relay` units after draining before an upgrade.
+On a system without a user service manager, use `bash ops/run-builder.sh` instead. Give the service a dedicated non-root UID and GID with a private `runner` directory. Keep the release root-owned and install the binary with mode 0755 for the isolated checkout user. Set `WORKER_UID`, `WORKER_GID` and `DOCKER_GID` for the administrator's launch command. The launcher drops privileges before starting the relay, broker and Docker client. These transient system services restart on exit but require relaunch after reboot. Stop only that instance's `-builder`, `-broker` and `-relay` units after draining before an upgrade.
 
 To run agents and ZipCI in one physical zone, provision separate service accounts, private directories, registrations and credentials. The verifier needs KVM and the trusted builder launcher needs Docker. On the second registration, submit the reviewed `/api/fleet` register command with the existing zone name and an explicit `cohost` set to the other registration's ID. This is an operator-only deployment step. Garden checks architecture, role, project and pool. The zone shows combined slots and its controls affect both registrations. The `verification` field of `/api/compute` reports the verifier's own status. A shared physical host still shares its kernel and administrator. Use a separate machine when independent hardware is required.
 
@@ -90,14 +91,9 @@ Each builder keeps a separate profile per agent. Compare the worker ID, name, to
 ```sh
 umask 077
 printf '%s\n' "$verified_worker_id" > "$runner/signin.worker"
-python3 -B - "$runner" <<'KEY'
-import hashlib, secrets, sys
-from pathlib import Path
-key = secrets.token_hex(32)
-with (Path(sys.argv[1]) / "signin.key").open("x") as f:
-    f.write(key)
-print(hashlib.sha256(key.encode()).hexdigest())
-KEY
+(set -eo noclobber -o pipefail
+ openssl rand -hex 32 | tr -d '\n' > "$runner/signin.key"
+ sha256sum "$runner/signin.key" | cut -d' ' -f1)
 ```
 
 On the control host create `edge/brokers/` with mode 0700. Store just the printed fingerprint in `edge/brokers/<verified_worker_id>` under the private instance root, using a trusted installation channel. Restart the idle broker. It connects outbound on the existing TLS port with the pinned CA. No inbound worker port is needed. A worker enrollment or task credential cannot open this channel. Keep the key and both profiles outside daemon and task mounts. For an older co-located installation without a key or fingerprint, local socket mode remains supported.
@@ -128,7 +124,7 @@ Place `worker.json` and `ca.pem` in the verifier instance root. Use protected ab
 }
 ```
 
-From the checked verifier release, set `SERVICE_NAME=garden-<instance>-verify`, `WORKER_UID`, `WORKER_GID`, `KVM_GID` and `SCRATCH` and run `bash ops/run-verifier.sh` as the host administrator. It drops privileges before starting Python. This transient service restarts on process exit but needs relaunch after a host reboot. Drain before upgrading, wait for the slot to empty, stop just this unit and launch the new release. No worker requires inbound SSH to take work.
+From the checked verifier release, set `SERVICE_NAME=garden-<instance>-verify`, `WORKER_UID`, `WORKER_GID`, `KVM_GID` and `SCRATCH` and run `bash ops/run-verifier.sh` as the host administrator. It drops privileges before starting the Rust daemon. This transient service restarts on process exit but needs relaunch after a host reboot. Drain before upgrading, wait for the slot to empty, stop just this unit and launch the new release. No worker requires inbound SSH to take work.
 
 ## ZipCI release procedure
 
@@ -136,9 +132,33 @@ Use a reviewed clean commit. Keep installation credentials off the verifier. Run
 
 1. Resolve the intended ref to a full SHA. Verify the review, branch policy and actual GitHub ref. Prepare a Git bundle of the exact reviewed ref with `git bundle create - HEAD` from that commit. Use only a repository with history safe to share with the verifier.
 2. On the dedicated KVM verifier set `ZIPCI_BIN`, `ZIPCI_PROFILE`, `ZIPCI_SCRATCH` and `ZIPCI_FLOOR=16106127360`. Pipe the bundle to the reviewed `bash ops/zipci-release.sh "$sha"` as the restricted non-root account. It runs the Garden pipeline without caching, checks shell syntax and generates a full path, mode and SHA-256 manifest. Preserve its JSON stdout over authenticated transport as `receipts/<sha>.json` on the release host. A failing command, missing output or failed guest blocks installation.
-3. Extract the exact SHA into a new release directory on the control host. Run `python3 -B -m garden.release` there. Run `GARDEN_TEST_IMAGE="$(cat ../../runner/native.id)" python3 -B -m unittest discover -s tests` on the Linux ARM64 build host. Check each JavaScript file with `node --check` and run `node --test tests/*.test.js`. The optional test uses real Docker and a fixture in place of the model response. Omitting that variable skips this test. Python and Node checks run outside the small Bash guest.
+3. Extract the exact SHA into a new release directory on the control host. Install the trusted build output for that same SHA as described below. Run `../../bin/"$sha"/garden release` from the archive. Run `../../bin/"$sha"/garden exercise "$(cat ../../runner/native.id)"` on a Linux builder with the pinned image. This uses a real isolated checkout and a simulated response. The ZipCI guest verifies the source layout and full manifest. The trusted build host runs the compilers and tests separately.
 4. After merge, repeat verification for the actual integration SHA if it changed. Run `bash ops/install-stage.sh` from that immutable release. It verifies the receipt, serializes installation, starts the scheduler and web service, probes TLS and compares both live revisions. Repeating a healthy installation is a no-op. A previously installed, superseded revision is refused. Deploy a reviewed revert as a new release if rollback is required.
-5. Update drained workers, resume them, check `/api/compute` and run an isolated smoke goal. Run `python3 -B -m garden.adapters OWNER/REPO main "$sha" /absolute/path/to/state/garden.sock` against the public repository. A healthy control process alone does not establish worker readiness.
+5. Update drained workers, resume them, check `/api/compute` and run an isolated smoke goal. Run `../../bin/"$sha"/garden confirm OWNER/REPO main "$sha" /absolute/path/to/state/garden.sock` against the public repository. A healthy control process alone does not establish worker readiness.
+
+### Build output for each revision
+
+Build from a fresh extraction of the reviewed commit on the trusted Linux build host. Use a separate directory for the immutable release. The receipt covers the source tree. The build host is responsible for translating that exact tree into the executable and web assets. Use a fresh target directory per revision so old timestamps in archives cannot cause reuse of stale workspace crates.
+
+```sh
+set -euo pipefail
+export GARDEN_BUILD_REVISION="${sha:?Full reviewed SHA}"
+export CARGO_TARGET_DIR="$PWD/target"
+cargo fmt --all -- --check
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo build --locked --release
+npm ci --ignore-scripts
+npm test
+printf '%s\n' "$sha" > dist/revision
+test "$(target/release/garden revision)" = "$sha"
+```
+
+Use `target/release/garden` for the build host architecture. For AMD64 cross-compilation on ARM64 install the `x86_64-unknown-linux-gnu` Rust target and GNU cross compiler. Run `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc cargo build --locked --release --target x86_64-unknown-linux-gnu`. Select `target/x86_64-unknown-linux-gnu/release/garden` for that host. Transfer the binary to `bin/<sha>/garden` with mode 0755 and the compiled directory to `bin/<sha>/dist` on the web host. Compare SHA-256 digests over trusted transport. Keep generated files outside `releases/<sha>/`. Each launcher checks the compiled revision before starting services.
+
+### Upgrade an existing instance
+
+Drain all workers and wait for an empty queue of active assignments. Take a consistent backup as described below. Keep the paired identities, broker bindings, CLI profiles, SQLite database and bare repository in place. The supervisor reads the existing journal and revalidates pending proofs against the new policy. Retry stale proposals after inspecting them. Historical Parcel bases remain readable. The next approved change replaces the old sample file with `price.rs`. Starting Garden never rewrites the sample's history.
 
 ## Operations and production prerequisites
 

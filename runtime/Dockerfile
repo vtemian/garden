@@ -7,4 +7,4 @@ RUN mkdir /opt/codex && \
     chmod 755 /usr/local/bin/claude && rm /tmp/codex.tgz /tmp/claude.tgz
 ENV PATH="/opt/codex/bin:/opt/codex/codex-path:${PATH}" DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 USER 1000:1000
-RUN codex --version && claude --version && python3 --version && git --version
+RUN codex --version && claude --version && git --version
