@@ -1,4 +1,7 @@
 //! Bound, uncached ZipCI verification. The fixed guest has only Bash and BusyBox.
+mod runner;
+pub use runner::run;
+
 use crate::{field, hex_id};
 use anyhow::{ensure, Context, Result};
 use serde_json::Value;
