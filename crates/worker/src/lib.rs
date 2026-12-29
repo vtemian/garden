@@ -1,4 +1,6 @@
 //! Private Garden worker protocols and the independent Parcel verification adapter.
+pub mod client;
+pub use client::tls_config;
 mod repository;
 pub use repository::Repository;
 
