@@ -78,12 +78,41 @@ fn route(root: &Path, req: &http::Request, s: &mut impl Write) -> Result<()> {
         let Ok(cmd @ Value::Object(_)) = serde_json::from_slice(&req.body) else {
             return http::error(s, 400, "Invalid command");
         };
+        let valid = match path {
+            "/api/signin" => ["worker", "provider", "token", "action"]
+                .iter()
+                .all(|key| cmd[*key].is_string()),
+            "/api/command" => {
+                matches!(
+                    cmd["action"].as_str(),
+                    Some(
+                        "define"
+                            | "start"
+                            | "approve"
+                            | "answer"
+                            | "reject"
+                            | "cancel"
+                            | "retry"
+                            | "refine"
+                            | "confirm"
+                    )
+                ) && !cmd.as_object().unwrap().contains_key("actor")
+            }
+            _ => cmd["action"].is_string(),
+        };
+        if !valid {
+            return http::error(s, 400, "Invalid command");
+        }
         journal::transaction(root, true, |tx| match path {
             "/api/command" => commands::command(tx, &cmd),
             "/api/signin" => signin::dispatch(root, tx, &cmd),
             _ => {
-                let profile = &control::config(root)?["projects"]["parcel"]["profile"];
-                let response = presence::manage(&tx.db, &cmd, profile)?;
+                let profile = if cmd["action"] == "register" && cmd["spec"]["role"] == "verify" {
+                    control::config(root)?["projects"]["parcel"]["profile"].clone()
+                } else {
+                    Value::Null
+                };
+                let response = presence::manage(&tx.db, &cmd, &profile)?;
                 scheduler::reap(tx, &fleet::load(&tx.db)?)?;
                 Ok(response)
             }
@@ -94,6 +123,7 @@ fn route(root: &Path, req: &http::Request, s: &mut impl Write) -> Result<()> {
             return http::error(s, 400, "Invalid filters");
         };
         match route {
+            "/api/status" => queries::status(root),
             "/api/state" => snapshot(root),
             "/api/events" => return events(root, s),
             "/api/compute" => journal::transaction(root, false, |tx| queries::compute(root, tx)),
@@ -193,5 +223,17 @@ fn operator_reads_state_but_never_leases_or_arbitrary_files() -> Result<()> {
     assert!(get("/api/changes?since=-1")?.starts_with("HTTP/1.1 400"));
     assert!(get("/../Cargo.toml")?.starts_with("HTTP/1.1 404"));
     assert!(get("/")?.contains("app.js"));
+    let status = get("/api/status")?;
+    assert!(status.contains("revision") && !status.contains("working"));
+    for (path, body) in [
+        ("signin", r#"{"action":"arbitrary"}"#),
+        ("command", r#"{"action":"landed"}"#),
+        ("command", r#"{"action":"start","actor":"operator"}"#),
+    ] {
+        let req=format!("POST /api/{path} HTTP/1.1\r\nHost: localhost\r\nX-Garden: operator\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len());
+        let mut out = vec![];
+        route(root, &http::read(&mut req.as_bytes(), 4096)?, &mut out)?;
+        assert!(out.starts_with(b"HTTP/1.1 400"));
+    }
     Ok(())
 }

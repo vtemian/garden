@@ -150,7 +150,7 @@ impl Deployment for Stage<'_> {
                     "--unix-socket",
                 ])
                 .arg(self.0.canonicalize()?)
-                .arg("http://localhost/api/state"),
+                .arg("http://localhost/api/status"),
         )?;
         ensure!(
             data["online"] == true && data["revision"] == data["worker"]["revision"],
@@ -233,7 +233,7 @@ mod tests {
                 client.set_read_timeout(Some(Duration::from_secs(2)))?;
                 let mut head = [0; 1024];
                 let n = client.read(&mut head)?;
-                assert!(head[..n].starts_with(b"GET /api/state "));
+                assert!(head[..n].starts_with(b"GET /api/status "));
                 write!(
                     client,
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
